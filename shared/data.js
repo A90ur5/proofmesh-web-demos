@@ -1,4 +1,4 @@
-/* 七个样式共用的示例数据。成员、任务与数字均为虚构示例；Lean 代码见 shared/Demo.lean，已用 Lean 4.36.0 编译通过。 */
+/* 八个样式共用的示例数据。成员、任务与数字均为虚构示例；Lean 代码见 shared/Demo.lean，已用 Lean 4.36.0 编译通过。 */
 (() => {
   const S = (n, mod, r) => `theorem ${n} (n : Int) (h : n % ${mod} = ${r}) : ${mod} ∣ n ^ 5 - n`;
   const P = (mod, r, q) =>

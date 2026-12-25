@@ -1,6 +1,6 @@
 /* 样式切换条：独立于各 demo 的样式（Shadow DOM），切换时保留当前页面。窄屏默认收成一个小按钮。 */
 (() => {
-  const demos = [['1-avocado', '牛油果精修'], ['2-infoview', 'Infoview'], ['3-transit', '线网图'], ['4-tessellate', '三角剖分'], ['5-blackboard', '黑板'], ['6-cyberpunk', '赛博朋克'], ['7-esports', '电子竞技']];
+  const demos = [['1-avocado', '牛油果精修'], ['2-infoview', 'Infoview'], ['3-transit', '线网图'], ['4-tessellate', '三角剖分'], ['5-blackboard', '黑板'], ['6-cyberpunk', '赛博朋克'], ['7-esports', '电子竞技'], ['8-terminal', '黑客终端']];
   const here = demos.findIndex(([d]) => location.pathname.includes('/' + d));
   const host = document.createElement('div');
   const root = host.attachShadow({ mode: 'open' });

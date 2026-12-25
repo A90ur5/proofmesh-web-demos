@@ -1,8 +1,8 @@
 # ProofMesh 网页样式演示
 
-七种样式的静态演示，不需要构建。入口是 `index.html`，每个子目录是一种样式。
+八种样式的静态演示，不需要构建。入口是 `index.html`，每个子目录是一种样式。
 
-- `shared/data.js`：七种样式共用的示例数据
+- `shared/data.js`：八种样式共用的示例数据
 - `shared/Demo.lean`：演示用证明，可用 `lean Demo.lean` 编译（Lean 4.36.0）
 - `tools/subset.py`：按页面实际用到的字生成字体子集，改过文字后要重跑
 
