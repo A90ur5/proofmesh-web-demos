@@ -1,23 +1,24 @@
 (() => {
   'use strict';
-  const PM = window.PM, T = PM.tree, N = T.byId, kids = T.childrenOf, L = PM.live, S = PM.site;
+  const PM = window.PM, T = PM.tree, N = T.byId, kids = T.childrenOf, L = PM.live, S = PM.site, ST = PM.status;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  /* 指数改用 <sup> / tspan，小号 ⁵ 字形看不清 */
-  const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹', POW = new RegExp(`([${SUP}]+)([^<${SUP}]*)`, 'g'), digits = (s) => [...s].map((c) => SUP.indexOf(c)).join('');
-  const tex = (s) => esc(s).replace(POW, (_, p, r) => `<sup>${digits(p)}</sup>${r}`);
-  const texSVG = (s) => esc(s).replace(POW, (_, p, r) => `<tspan class="sup" dy="-.5em">${digits(p)}</tspan>${r ? `<tspan dy=".35em">${r}</tspan>` : ''}`);
+  /* 指数改用 <sup>，小号 ⁵ 字形看不清 */
+  const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹', POW = new RegExp(`[${SUP}]+`, 'g');
+  const tex = (s) => esc(s).replace(POW, (p) => `<sup>${[...p].map((c) => SUP.indexOf(c)).join('')}</sup>`);
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const wide = matchMedia('(min-width: 900px)'), broad = matchMedia('(min-width: 1180px)'), roomy = matchMedia('(min-width: 1280px)');
   const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* 存储不可用时仅本次有效 */ } } };
+  const fmt = (n) => n.toLocaleString('en-US');
+  const rootEl = document.documentElement;
 
   /* 中文按词换行，标点跟随前一个词 */
+  const KEEP = /(子?引理|原?定理|原命题|协助交接|Lean 4|Agent 客户端)/;
   const seg = (text) => {
     if (!window.Intl || !Intl.Segmenter) return esc(text);
     const out = [], words = new Intl.Segmenter('zh', { granularity: 'word' });
-    for (const part of text.split(/([小子]?引理|[大原]?定理|招牌|楼顶|灯管|Lean 4)/)) {
-      for (const w of /^([小子]?引理|[大原]?定理|招牌|楼顶|灯管|Lean 4)$/.test(part) ? [part] : [...words.segment(part)].map((s) => s.segment)) {
-        if (/^[，。、；：？！）」”]/.test(w) && out.length) out[out.length - 1] += w; else if (/[「（“]$/.test(out[out.length - 1] || '')) out[out.length - 1] += w; else out.push(w);
+    for (const part of text.split(KEEP)) {
+      for (const w of KEEP.test(part) ? [part] : [...words.segment(part)].map((s) => s.segment)) {
+        if (out.length && (/^[，。、；：？！）」”]/.test(w) || /[「（“]$/.test(out[out.length - 1]))) out[out.length - 1] += w; else out.push(w);
       }
     }
     return out.map((w) => (w.trim() ? `<span class="nw">${esc(w)}</span>` : ' ')).join('');
@@ -36,506 +37,476 @@
     t.remove(); a?.focus?.({ preventScroll: true }); return ok;
   };
 
-  /* ---------- 电路：叶子通过验证才通电，上级要等全部下级通电 ---------- */
-  const treeOf = (list) => { const by = Object.fromEntries(list.map((n) => [n.id, n])); return { by, ch: (id) => list.filter((n) => n.parent === id), root: list.find((n) => !n.parent) }; };
-  const REAL = { by: N, ch: kids, root: N[T.root], hits: (s) => T.nodes.filter((n) => n.status === s).length };
-  const leavesOf = (id, t = REAL) => { const c = t.ch(id); return c.length ? c.flatMap((k) => leavesOf(k.id, t)) : [t.by[id]]; };
-  const live = (n, t = REAL) => leavesOf(n.id, t).every((l) => l.status === 'VERIFIED');
-  const tally = (n, t = REAL) => { const l = leavesOf(n.id, t); return [l.filter((k) => k.status === 'VERIFIED').length, l.length]; };
-  const chain = (n) => { const r = []; for (let k = n; k; k = N[k.parent]) r.push(k); return r; };
-  /* 色相 = 属于哪个因数：2 青、3 品红、5 钠橙；合并用的引理为翠绿 */
-  const WING = { dvd_two: '2', dvd_three: '3', dvd_five: '5' };
-  const hue = (id) => { for (let n = N[id]; n; n = N[n.parent]) if (WING[n.id]) return WING[n.id]; return 'g'; };
+  /* ---------- 证明树 ---------- */
+  const leavesOf = (id) => { const c = kids(id); return c.length ? c.flatMap((k) => leavesOf(k.id)) : [N[id]]; };
+  const tally = (id) => { const l = leavesOf(id); return [l.filter((k) => k.status === 'VERIFIED').length, l.length]; };
+  const chain = (id) => { const r = []; for (let k = N[id]; k; k = N[k.parent]) r.push(k.id); return r; };
+  const [rootDone, rootAll] = tally(T.root);
 
-  /* ---------- 状态图标：一截灯管 ---------- */
-  const ICON = {
-    VERIFIED: '<rect x="1" y="5" width="22" height="14" rx="7" fill="currentColor"/><path d="m7.5 12 3.2 3.2 6-6.4" class="cut"/>',
-    LEASED: '<rect x="2" y="6" width="20" height="12" rx="6" class="ln"/><path d="M12 6H8a6 6 0 0 0 0 12h4Z" fill="currentColor"/>',
-    OPEN: '<rect x="2" y="6" width="20" height="12" rx="6" class="ln"/>',
-    NEEDS_REPLAN: '<path d="M9.5 5H8a6 6 0 0 0-2 11.6h2.2M14.5 19H16a6 6 0 0 0 2-11.6h-2.2" class="ln"/><path d="m14 2-5.2 10.4h6L10 22" class="ln"/>',
-    DECOMPOSED: '<path d="M1 4h22v5H1Z" fill="currentColor"/><path d="M4 9v13M20 9v13M12 9v7" class="ln"/>',
+  /* ---------- 状态标记：取自场景里的拱门光板与地面光环 ---------- */
+  const MARK = {
+    VERIFIED: '<path class="fill" d="M4 1.5 16 5.5v13H4z"/><path class="cut" d="m6.8 11.4 2.5 2.6 4.3-5"/>',
+    LEASED: '<path class="ln" d="M4 1.5 16 5.5v13H4z"/><path class="fill" d="M4 10.5h12v8H4z"/>',
+    OPEN: '<path class="ln" d="M4 1.5 16 5.5v13H4z"/>',
+    NEEDS_REPLAN: '<path class="ln" d="M4 9V1.5L16 5.5V8M4 12.4v6.1h12v-7"/><path class="ln" d="m2 11.6 5-2.2 3.4 2.4 3-3.4 4.6 1.4"/>',
+    DECOMPOSED: '<ellipse class="ln" cx="10" cy="7" rx="6.4" ry="3"/><ellipse class="ln" cx="10" cy="13.6" rx="8.8" ry="4.2"/>',
   };
-  const icon = (st) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICON[st]}</svg>`;
-  const plate = (st) => `<span class="plate p-${st}">${icon(st)}${PM.status[st]}</span>`;
-  const WARN = '<svg class="tri" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 23.5 22H.5Z" fill="currentColor"/><path d="M12 8.5v7M12 17.4v2.2" class="cut"/></svg>';
-  const INFO = '<svg class="tri" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" fill="currentColor"/><path d="M12 10.5v8M12 5.2v2.4" class="cut"/></svg>';
-  const CLOSE = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" stroke="currentColor" stroke-width="2.4"/></svg>';
+  const mark = (s) => `<svg class="mk" viewBox="0 0 20 20" aria-hidden="true">${MARK[s]}</svg>`;
+  const state = (s) => `<span class="st s-${s}">${mark(s)}${ST[s]}</span>`;
+  const CLOSE = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" stroke="currentColor" stroke-width="1.8"/></svg>';
+  const NEXT = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
 
-  /* ---------- 招牌 ---------- */
-  const f = (n) => +n.toFixed(1);
-  const cjk = (c) => c.charCodeAt(0) > 0x2e80;
-  const tw = (s, fs) => [...s].reduce((a, c) => a + (cjk(c) ? 0.765 : c === ' ' ? 0.27 : 0.6), 0) * fs;
-  const cells = (s) => s.match(/\d+|[^\s\d]/g) || [];
-  const cellH = (c) => (c === '、' ? 0.5 : 1);
-  const vText = (s, cx, y0, h, max) => {
-    const cs = cells(s), u = cs.reduce((a, c) => a + cellH(c), 0), fs = Math.min(max, h / u / 1.02), step = Math.min(h / u, fs * 1.1); let y = y0 + (h - step * u) / 2;
-    return { fs, body: cs.map((c) => { const k = cellH(c) * step, by = c === '、' ? y + fs * 0.42 : y + k / 2 + fs * 0.35, x = c === '、' ? cx + fs * 0.3 : cx; y += k; return `<tspan x="${f(x)}" y="${f(by)}">${esc(c)}</tspan>`; }).join('') };
+  /* ---------- 场景坐标：节点 [中心x, 中心y, 宽, 高, 光板中心x, 光板中心y, 光板宽, 光板高]，整图比例；路径为原图像素，/ 处被前面的拱门挡住 ---------- */
+  const SCENES = {
+    wide: {
+      w: 2560, h: 1440, ring: [1753, 367, 153, 13],
+      nodes: {
+        pow_five_sub_self: [.685, .3403, .0825, .6249], dvd_six: [.5848, .6652, .047, .0642], dvd_two: [.5289, .6401, .0479, .0599], dvd_three: [.5531, .7179, .0539, .0736], dvd_five: [.7996, .7079, .0518, .0718],
+        two_even: [.4844, .5811, .0342, .097, .484, .5752, .0182, .0461], two_odd: [.4046, .6289, .0405, .1059, .4041, .6225, .0216, .0499],
+        three_mod0: [.4558, .6755, .0427, .1176, .4555, .6686, .0228, .0553], three_mod1: [.4076, .7463, .0505, .1314, .4072, .7387, .027, .0611], three_mod2: [.5171, .8091, .0518, .1448, .517, .8009, .0287, .0669],
+        glue_six: [.6047, .7367, .0432, .1303, .6047, .7291, .0245, .0608], glue_thirty: [.6903, .7911, .0447, .14, .6903, .7831, .0263, .0646],
+        five_mod0: [.8201, .8339, .0524, .1494, .8201, .8254, .0296, .0687], five_mod1: [.9286, .7739, .0515, .1385, .929, .766, .0276, .0644], five_mod2: [.9085, .6797, .0429, .1187, .9088, .6727, .0229, .0558],
+        five_mod3: [.9563, .6489, .0419, .1105, .9567, .6422, .0224, .052], five_mod4: [.8891, .5939, .0353, .0998, .8895, .5879, .0188, .0474],
+      },
+      paths: {
+        two_even: '1283,902 1316,907 1285,937 1307,940', two_odd: '1092,973 1117,972/1214,968 1262,966 1279,949 1307,948',
+        three_mod0: '1228,1037 1281,1030 1310,1064 1326,1067 1350,1061', three_mod1: '1112,1140 1265,1095 1290,1085 1310,1087 1365,1070', three_mod2: '1392,1214 1480,1148 1465,1140 1356,1100 1352,1091 1378,1082',
+        dvd_two: '1405,946 1424,947 1422,975 1430,986 1448,985', dvd_three: '1445,1036 1418,1006 1416,997 1452,990', glue_six: '1610,1095 1617,1077 1605,1074/1497,1041 1461,1004', dvd_six: '1550,975 1567,972',
+        glue_thirty: '1761,1090 1757,1022', dvd_five: '1996,1030 1950,1013 1907,1000',
+        five_mod0: '2032,1232 1938,1134 2072,1097 2090,1087 2066,1075', five_mod1: '2310,1178 2124,1103 2119,1097 2128,1086 2120,1077 2083,1066',
+        five_mod2: '2267,1044 2222,1038 2200,1062 2180,1077 2160,1077 2103,1060', five_mod3: '2272,990 2215,988 2209,1000 2205,1020 2185,1050 2168,1060 2110,1048', five_mod4: '2233,922 2175,925 2163,935 2185,965 2184,985 2160,1030 2145,1040 2112,1043',
+      },
+    },
+    tall: {
+      w: 1080, h: 1920, ring: [540, 403, 103, 9],
+      nodes: {
+        pow_five_sub_self: [.5, .2625, .1361, .4351], dvd_six: [.3599, .4946, .0712, .0336], dvd_two: [.2917, .4715, .0699, .0303], dvd_three: [.3181, .5314, .0819, .039], dvd_five: [.6483, .5243, .0782, .0379],
+        two_even: [.2254, .4425, .0524, .0468, .2249, .4398, .0279, .0221], two_odd: [.0949, .4739, .0627, .0507, .0942, .471, .0335, .0236],
+        three_mod0: [.1879, .5025, .0651, .0561, .1873, .4994, .0348, .0262], three_mod1: [.0722, .5438, .078, .0609, .0715, .5405, .0418, .0279], three_mod2: [.2251, .5855, .0802, .0667, .2248, .582, .0446, .0302],
+        glue_six: [.4122, .5418, .0649, .0607, .4123, .5386, .0375, .0278], glue_thirty: [.5, .6028, .0726, .0687, .5, .5992, .0427, .0309],
+        five_mod0: [.7764, .5917, .0815, .0674, .7766, .5882, .0453, .0305], five_mod1: [.9199, .5483, .0786, .0617, .9207, .5449, .0421, .0283], five_mod2: [.8083, .5054, .0655, .0566, .8089, .5022, .0351, .0264],
+        five_mod3: [.9051, .4739, .0627, .0507, .9058, .471, .0335, .0236], five_mod4: [.7793, .4446, .0529, .0471, .7798, .4419, .0282, .0222],
+      },
+      paths: {
+        two_even: '268,893 288,896 271,914 285,916', two_odd: '140,952 173,952/229,944 258,942 266,924 286,922', three_mod0: '237,1016 282,1049 302,1044', three_mod1: '122,1082 240,1040 281,1065 316,1050', three_mod2: '286,1148 356,1085 352,1080 310,1063 324,1056',
+        dvd_two: '332,930 332,955 343,972 358,972', dvd_three: '372,1006 340,990 343,981 360,976', glue_six: '476,1034 484,1027 477,1025/413,1013 368,988', dvd_six: '420,958 432,955', glue_thirty: '540,1116 540,984', dvd_five: '665,1010 620,976',
+        five_mod0: '795,1157 693,1064 730,1051 718,1043', five_mod1: '951,1089 830,1043 788,1065 730,1037', five_mod2: '834,1015 808,1038 785,1048 738,1030', five_mod3: '940,950 842,948 842,990 800,1032 780,1032 740,1025', five_mod4: '818,896 803,897 826,935 829,965 800,1015 782,1022 736,1018',
+      },
+    },
   };
-  const hText = (s, cx, cy, w, max) => { const fs = Math.min(max, max * w / tw(s, max)); return { fs, body: `<tspan x="${f(cx)}" y="${f(cy + fs * 0.35)}">${texSVG(s)}</tspan>` }; };
-  const tag = (n, cx, y, st, demo, k = 1) => {
-    const rows = { VERIFIED: [n.by && !demo ? n.by : PM.status.VERIFIED], LEASED: [n.by, PM.status.LEASED], OPEN: [PM.status.OPEN], NEEDS_REPLAN: [PM.status.NEEDS_REPLAN] }[st], tick = st === 'VERIFIED' ? 15 : 0;
-    const w = Math.max(...rows.map((r) => [...r].reduce((a, c) => a + (cjk(c) ? 15 : 9.6), 0))) + 13 + tick, h = rows.length * 19 + 4, x = -w / 2;
-    return `<g class="tag t-${st}" transform="translate(${f(cx)} ${f(y)}) scale(${k})"><rect x="${f(x)}" y="0" width="${f(w)}" height="${h}"/>${tick ? `<path class="tk" d="M${f(x + 6)} 12l3.4 3.6 6-7.4"/>` : ''}${rows.map((r, i) => `<text x="${f(tick / 2)}" y="${16.5 + i * 19}">${esc(r)}</text>`).join('')}</g>`;
-  };
-  const signG = (n, g, geo, st, demo) => {
-    const { x, y, w, h } = g, cx = x + w / 2, cy = y + h / 2, v = g.dir === 'v', r = g.r ?? 10, uid = `${geo.name}-${n.id}`;
-    const bad = st === 'NEEDS_REPLAN', t = v ? vText(n.title, cx, y + 9, (bad ? h * 0.86 : h) - 18, w * 0.76) : hText(n.title, bad ? x + w * 0.42 : cx, cy, (bad ? w * 0.84 : w) - 34, h * 0.62);
-    const text = (c) => `<text class="${c}" font-size="${f(t.fs)}">${t.body}</text>`;
-    const bx = (c, i = 0) => `<rect class="${c}" x="${x + i}" y="${y + i}" width="${w - 2 * i}" height="${h - 2 * i}" rx="${Math.max(2, r - i)}"/>`;
-    const lit = g.kind === 'box' ? `${bx('bd-box')}${bx('box-in', 5)}${text('tx-box')}` : `${bx('bd-tube')}${bx('tb-h', 4)}${bx('tb-k', 4)}${text('tx-h')}${text('tx-k')}`;
-    const off = `${bx('bd-off')}${bx('gl-o', 4)}${bx('gl-i', 4)}${text('tx-off')}`;
-    const halo = (o, [a, b, c, d] = [x, y, w, h]) => `<rect class="halo" x="${a - 70}" y="${b - 60}" width="${c + 140}" height="${d + 120}" fill="url(#${geo.name}-h${hue(n.id)})" opacity="${o}"/>`;
-    const arms = v ? `<path class="arm" d="M${x + 10} ${y}v-9M${x + w - 10} ${y}v-9"/>` : `<path class="arm" d="M${x + 16} ${y}v-9M${x + w - 16} ${y}v-9"/>`;
-    const at = `style="--d:${f((geo.ground - y - h) / geo.ground * 2.1)}s"`;
-    let body;
-    if (st === 'VERIFIED') body = `${off}<g class="lit" ${at}>${halo(1)}${lit}</g>`;
-    else if (st === 'LEASED') {
-      const c = v ? `<rect x="${x - 80}" y="${f(cy)}" width="${w + 160}" height="${h}"/>` : `<rect x="${x - 80}" y="${y - 70}" width="${f(w / 2 + 80)}" height="${h + 140}"/>`;
-      body = `${off}<clipPath id="${uid}">${c}</clipPath><g class="lit" ${at}>${v ? halo(0.8, [x, y + h / 2, w, h / 2]) : halo(0.8, [x, y, w / 2, h])}<g clip-path="url(#${uid})" class="flk">${lit}</g></g>`;
-    } else if (st === 'NEEDS_REPLAN') {
-      /* 断管：边框缺一段，板面有裂口，裂口处短路一次 */
-      const q = v ? [[x + 2, y + h * 0.885], [x + w * 0.3, y + h * 0.85], [x + w * 0.52, y + h * 0.895], [x + w * 0.74, y + h * 0.85], [x + w - 2, y + h * 0.885]] : [[x + w * 0.89, y - 2], [x + w * 0.86, y + h * 0.32], [x + w * 0.905, y + h * 0.5], [x + w * 0.855, y + h * 0.72], [x + w * 0.885, y + h + 2]];
-      const p = 'M' + q.map((a) => a.map(f).join(' ')).join('L'), [sx, sy] = q[v ? 4 : 0];
-      body = `${off}<path class="crack-o" d="${p}"/><path class="crack" d="${p}"/><g class="spark" ${at}><path d="M${f(sx)} ${f(sy - 24)}l5 15 14-9-8 14 17 5-17 5 7 14-13-8-6 16-4-17-14 7 8-13-16-6 17-3-7-14 13 9Z"/></g>`;
-    } else body = off;
-    const turn = g.rot && st === 'NEEDS_REPLAN' ? `transform="rotate(${g.rot} ${x + (v ? w / 2 : 16)} ${y})"` : '';
-    return `<g class="sg h${hue(n.id)} st-${st}" data-id="${n.id}" role="button" tabindex="-1" aria-pressed="false" aria-label="${esc(describe(n, st, demo))}"><g ${turn}>${arms}${body}<rect class="pick" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="${r + 5}"/>${tag(n, g.tx ?? cx, g.ty ?? y + h + 5, st, demo, geo.tagK)}</g></g>`;
-  };
-  const lamps = (ls, x, y, w, stat) => { const u = w / ls.length; return ls.map((l, i) => { const o = stat(l) === 'VERIFIED', r = `x="${f(x + i * u + 2)}" y="${y}" width="${f(u - 4)}" height="7" rx="3.5"`; return `<rect class="lp" ${r}/>${o ? `<rect class="lp-on lit h${hue(l.id)}" style="--d:${f(1 + i * 0.12)}s" ${r}/>` : ''}`; }).join(''); };
-  const describe = (n, st = n.status, demo) => `${n.title}，${st === 'DECOMPOSED' ? `${PM.status.DECOMPOSED}，底层引理 ${demo ? tally(n)[1] : tally(n)[0]} / ${tally(n)[1]} 已验证` : PM.status[st]}${n.by && !demo ? `，${n.by}` : ''}`;
-  const lintelG = (n, g, stat, demo) => {
-    const { x, y, w, h } = g, ls = leavesOf(n.id), ok = ls.filter((l) => stat(l) === 'VERIFIED').length, num = `${ok}/${ls.length}`, on = ok === ls.length;
-    const max = g.fs || 24, slim = w < 172, fs = Math.min(max, max * (w - (slim ? 22 : 34) - num.length * (slim ? 9.5 : 12)) / tw(n.title, max)), ty = y + (h - 11) / 2 + fs * 0.35;
-    return `<g class="sg fr h${hue(n.id)}${on ? ' full' : ''}" data-id="${n.id}" role="button" tabindex="-1" aria-pressed="false" aria-label="${esc(describe(n, n.status, demo))}">
-      <rect class="beam" x="${x}" y="${y}" width="${w}" height="${h}"/><path class="flange" d="M${x - 4} ${y}h${w + 8}M${x - 4} ${y + h}h${w + 8}"/>${on ? `<g class="lit" style="--d:1.7s"><rect class="beam-on" x="${x}" y="${y}" width="${w}" height="${h}"/><path class="flange-on" d="M${x - 4} ${y}h${w + 8}M${x - 4} ${y + h}h${w + 8}"/></g>` : ''}
-      <text class="fr-t" x="${x + (slim ? 8 : 12)}" y="${f(ty)}" font-size="${f(fs)}">${texSVG(n.title)}</text><text class="fr-n${slim ? ' slim' : ''}" x="${x + w - (slim ? 7 : 10)}" y="${f(ty)}">${num}</text>
-      ${lamps(ls, x + 8, y + h - 11, w - 16, stat)}<rect class="pick" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="3"/></g>`;
-  };
-  const crownG = (n, g, geo, stat, demo) => {
-    const { x, y, w, h } = g, ls = leavesOf(n.id), ok = ls.filter((l) => stat(l) === 'VERIFIED').length, on = ok === ls.length, fs = g.fs, cx = x + w / 2, by = y + (h - 42) / 2 + 7 + fs * 0.35;
-    const word = (c) => `<text class="${c}" x="${cx}" y="${f(by)}" font-size="${fs}"><tspan class="h5">30 </tspan><tspan class="hg" font-size="${f(fs * 0.8)}" dy="${f(-fs * 0.07)}">|</tspan><tspan class="h3" dy="${f(fs * 0.07)}"> n</tspan><tspan class="h3 sup" dy="-.5em">5</tspan><tspan class="h2" dy="${f(fs * 0.31)}"> − n</tspan></text>`;
-    let truss = ''; for (let i = 0, u = h / 2; i * u < w - 2; i++) truss += `M${f(x + i * u)} ${i % 2 ? y : y + h}L${f(Math.min(x + w, x + (i + 1) * u))} ${i % 2 ? y + h : y}`;
-    return `<g class="sg cr${on ? ' full' : ''}" data-id="${n.id}" role="button" tabindex="-1" aria-pressed="false" aria-label="${esc(describe(n, n.status, demo))}">
-      <path class="truss" d="${truss}M${x} ${y}v${h + g.leg}M${x + w} ${y}v${h + g.leg}M${cx} ${y + h}v${g.leg}"/><rect class="cr-bd" x="${x}" y="${y}" width="${w}" height="${h}"/>
-      ${word('cr-g')}${word('cr-o')}${on ? `<g class="lit" style="--d:1.9s"><rect class="halo" x="${x - 90}" y="${y - 70}" width="${w + 180}" height="${h + 140}" fill="url(#${geo.name}-h5)"/>${word('cr-h')}${word('cr-k')}</g>` : ''}
-      <text class="fr-t" x="${x + 14}" y="${y + h - 21}" font-size="${g.cap}">${texSVG(n.title)}</text><text class="fr-n" x="${x + w - 12}" y="${y + h - 21}">${ok}/${ls.length}</text>
-      ${lamps(ls, x + 8, y + h - 13, w - 16, stat)}<rect class="pick" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="3"/></g>`;
-  };
+  /* 所有节点物件的上下左界，裁切时不得越过 */
+  const EDGE = { wide: { top: .028, gate: .5326, low: .9086, left: .384 }, tall: { gate: .419, low: .637 } };
 
-  /* ---------- 楼面与街景：按桶合并路径，节点数量小 ---------- */
-  const rng = (s) => () => { s |= 0; s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  const R = (x, y, w, h) => `M${f(x)} ${f(y)}h${f(w)}v${f(h)}h${f(-w)}z`;
-  const bucket = () => { const b = {}; return { add: (k, d) => { b[k] = (b[k] || '') + d; }, out: (attr = () => '') => Object.entries(b).map(([k, d]) => `<path class="${k.split('@')[0]}" ${attr(k)} d="${d}"/>`).join('') }; };
-  const facade = (x, y, w, h, o) => {
-    const b = bucket(), r = rng(o.seed), fh = o.fh || 36, n = Math.max(1, Math.round((w - 12) / (o.bw || 46))), bw = (w - 12) / n;
-    let s = `<rect class="${o.wall}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
-    for (let yy = y + 8; yy + fh <= y + h + 1; yy += fh) {
-      b.add('slab', R(x, yy + fh - 5, w, 3));
-      for (let i = 0; i < n; i++) {
-        const bx = x + 6 + i * bw, k = r(), l = o.lit(bx + bw / 2, yy + fh / 2, r()), wx = bx + 5, ww = bw - 10, wh = fh - 14;
-        b.add('glass', R(wx, yy, ww, wh));
-        if (l) b.add(l, k < 0.35 ? R(wx + 1.5, yy + 1.5, ww / 2 - 2.5, wh - 3) : R(wx + 1.5, yy + 1.5, ww / 2 - 2.5, wh - 3) + R(wx + ww / 2 + 1, yy + 1.5, ww / 2 - 2.5, wh - 3));
-        if (k > 0.72) { b.add('rail', R(bx + 2, yy + wh - 8, bw - 4, 1.6)); for (let q = 0; q < 6; q++) b.add('rail', R(bx + 3 + q * (bw - 7) / 5, yy + wh - 8, 1.2, 9)); }
-        else if (k < 0.3) { b.add('ac', R(wx + ww - 15, yy + wh - 4, 15, 10)); b.add('acd', R(wx + ww - 12.5, yy + wh - 1.5, 6.5, 5)); }
+  const theme = () => rootEl.dataset.theme;
+  const vw = () => rootEl.clientWidth;
+  const isTall = () => innerWidth < 700 && innerHeight > innerWidth;
+  const artName = (kind, t = theme()) => `./img/${kind}-${t}${(kind === 'hero' ? isTall() : innerWidth < 700) ? '-m' : ''}.webp`;
+  const setArt = (view, ready) => $$('img[data-art]', view).forEach((im, i) => {
+    const src = artName(im.dataset.art); if (im.dataset.now === src) return;
+    /* 已解码的新图整个换上，切换主题时没有空白帧 */
+    if (ready && ready[i]) { const n = ready[i]; ['data-art', 'alt', 'style', 'draggable'].forEach((a) => im.hasAttribute(a) && n.setAttribute(a, im.getAttribute(a))); n.dataset.now = src; im.replaceWith(n); return; }
+    const turned = im.dataset.now && im.dataset.now.includes('-m.') !== src.includes('-m.');
+    im.dataset.now = src; if (turned) { im.classList.add('wait'); im.onload = () => im.classList.remove('wait'); }
+    im.src = src;
+  });
+  const fetchArt = (t) => Promise.all($$('img[data-art]', $('#v-' + current)).map((old) => { const im = new Image(); im.src = artName(old.dataset.art, t); return im.decode().then(() => im, () => null); }));
+
+  /* ---------- 场景组件：画面、光路、热区共用一个坐标盒 ---------- */
+  const describe = (n) => { const [a, b] = tally(n.id); return `${n.title}，${ST[n.status]}${n.status === 'DECOMPOSED' ? `，底层引理 ${a} / ${b} 已验证` : ''}${n.status === 'VERIFIED' ? `，证明者 ${n.by}` : n.status === 'LEASED' ? `，认领者 ${n.by}` : ''}`; };
+  const tagHTML = (n) => {
+    const [a, b] = tally(n.id), who = n.id === T.root ? '' : n.status === 'DECOMPOSED' ? `${a}/${b}` : n.by || (n.status === 'OPEN' ? '可认领' : n.failures ? `失败 ${n.failures} 次` : '');
+    return `<b>${tex(n.title)}</b><span>${state(n.status)}<i>${who}</i></span>`;
+  };
+  const sceneHTML = (id) => `<div class="scene" id="${id}"><div class="mirror" aria-hidden="true"><img data-art="hero" alt=""></div><div class="plane"><img data-art="hero" alt="" draggable="false"><svg class="fx" aria-hidden="true"></svg><div class="hots" role="group" aria-label="证明广场上的 ${T.nodes.length} 个节点"></div></div><div class="veil" aria-hidden="true"></div><div class="tags" aria-hidden="true"></div></div>`;
+
+  const makeScene = (id, opt) => {
+    const el = $('#' + id), plane = $('.plane', el), fx = $('.fx', el), hots = $('.hots', el), tags = $('.tags', el);
+    let kind = '', geo, box = {}, hot = null, foc = null, sel = null, hits = null;
+    hots.innerHTML = T.nodes.map((n) => `<button type="button" data-node="${n.id}" aria-label="${esc(describe(n))}"></button>`).join('');
+    const btn = (nid) => $(`[data-node="${nid}"]`, hots);
+    const frame = (nid) => {
+      const b = geo.nodes[nid], w = geo.w, h = geo.h, r = (a) => a.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ');
+      if (b.length > 4) { const g = w === 2560 ? 9 : 6, x = b[4] * w, y = b[5] * h, a = b[6] * w / 2 + g, c = b[7] * h / 2 + g; return `<polygon points="${r([[x - a, y - c], [x + a, y - c * .56], [x + a, y + c], [x - a, y + c]])}"/>`; }
+      if (nid !== T.root) return `<ellipse cx="${b[0] * w}" cy="${(b[1] + b[3] * .2) * h}" rx="${b[2] * w * .55}" ry="${b[3] * h * .37}"/>`;
+      const [cx, cy, rx, ry] = geo.ring; return `<ellipse cx="${cx}" cy="${cy}" rx="${rx * 1.14}" ry="${ry * 1.5}"/><ellipse cx="${cx}" cy="${cy + ry * 2.4}" rx="${rx * 1.02}" ry="${ry * 1.3}"/>`;
+    };
+    const draw = () => {
+      fx.setAttribute('viewBox', `0 0 ${geo.w} ${geo.h}`);
+      fx.innerHTML = `<g class="routes"></g>${T.nodes.map((n) => `<g class="fr s-${n.status}" data-f="${n.id}">${frame(n.id)}</g>`).join('')}<g class="run"></g>`;
+    };
+    /* 热区最少 40px，相邻的在中线分开，互不重叠 */
+    const placeHots = () => {
+      const { W, H } = box, r = T.nodes.map((n) => { const b = geo.nodes[n.id], cx = b[0] * W, cy = b[1] * H, hw = Math.max(b[2] * W / 2, 20), hh = Math.max(b[3] * H / 2, 20); return { id: n.id, cx, cy, l: cx - hw, r: cx + hw, t: cy - hh, b: cy + hh }; });
+      for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) {
+        const p = r[i], q = r[j]; if (p.r <= q.l || q.r <= p.l || p.b <= q.t || q.b <= p.t) continue;
+        if (q.cy > p.t && q.id !== T.root && p.id === T.root) { p.b = Math.min(p.b, q.t); continue; }
+        const dx = Math.min(p.r, q.r) - Math.max(p.l, q.l), dy = Math.min(p.b, q.b) - Math.max(p.t, q.t);
+        if (dx < dy) { const [a, b] = p.cx < q.cx ? [p, q] : [q, p], m = (Math.min(a.r, b.r) + Math.max(a.l, b.l)) / 2; a.r = m; b.l = m; } else { const [a, b] = p.cy < q.cy ? [p, q] : [q, p], m = (Math.min(a.b, b.b) + Math.max(a.t, b.t)) / 2; a.b = m; b.t = m; }
       }
-    }
-    for (let i = 1; i < n; i++) if (r() > 0.62) b.add('pipe', R(x + 6 + i * bw - 1.5, y + 4, 3, h - 8));
-    return s + b.out((k) => (k.includes('@') ? `style="--d:${k.split('@')[1]}s"` : '')) + (o.side ? `<path class="side" d="M${x + w} ${y}l${o.side} 10V${y + h}h${-o.side}z"/>` : '');
-  };
-  const skyline = (seed, x0, x1, top, base, wmin, wmax, cls, win) => {
-    const r = rng(seed); let d = '', a = '', c = '', x = x0;
-    while (x < x1) {
-      const w = wmin + r() * (wmax - wmin), y = top(x + w / 2) + (r() - 0.5) * 70; d += R(x, y, w, base - y);
-      if (r() > 0.5) d += R(x + w * 0.3, y - 14, w * 0.3, 14); if (r() > 0.55) d += R(x + w * 0.6, y - 34, 2, 34);
-      for (let yy = y + 12; yy < base - 30; yy += win.dy) for (let xx = x + 8; xx < x + w - win.w - 4; xx += win.dx) { const q = r(); if (q < win.p) q < win.p * 0.62 ? a += R(xx, yy, win.w, win.h) : c += R(xx, yy, win.w, win.h); }
-      if (win.sign && r() > 0.42) { const sy = y + 40 + r() * 60, k = r() > 0.5; k ? a += R(x + w - 5, sy, 9, 60 + r() * 50) : c += R(x + w - 5, sy, 9, 60 + r() * 50); }
-      x += w + r() * 8 - 2;
-    }
-    return `<path class="${cls}" d="${d}"/><path class="${cls}-a" d="${a}"/><path class="${cls}-c" d="${c}"/>`;
-  };
-  const shops = (x, w, g, seed) => {
-    const r = rng(seed), n = Math.round(w / 84), u = w / n; let s = `<rect class="shopwall" x="${x}" y="${g - 74}" width="${w}" height="74"/>`;
-    for (let i = 0; i < n; i++) {
-      const a = x + i * u + 5, ww = u - 10, open = r() > 0.36, hc = ['2', '3', '5', 'g'][(r() * 4) | 0];
-      if (open) { s += `<rect class="shop-in" x="${f(a)}" y="${g - 56}" width="${f(ww)}" height="56"/><path class="shelf" d="${R(a, g - 38, ww, 2) + R(a, g - 21, ww, 2) + Array.from({ length: 9 }, (_, q) => { const hh = 5 + r() * 8; return R(a + 4 + q * (ww - 8) / 9, g - (q % 2 ? 38 : 21) - hh, 5, hh); }).join('')}"/><path class="awn h${hc}" d="M${f(a - 3)} ${g - 66}h${f(ww + 6)}l5 15h${f(-ww - 16)}z"/><path class="awn2" d="${Array.from({ length: Math.floor(ww / 18) }, (_, q) => `M${f(a + 4 + q * 18)} ${g - 66}h8l1 15h-9z`).join('')}"/>`; }
-      else { s += `<rect class="shut" x="${f(a)}" y="${g - 60}" width="${f(ww)}" height="60"/><path class="shutl" d="${Array.from({ length: 9 }, (_, q) => R(a, g - 55 + q * 6, ww, 1.4)).join('')}"/>`; }
-    }
-    return s;
-  };
-  const person = (x, g, k, hc) => `<g class="man" transform="translate(${x} ${g}) scale(${k} 1)"><path d="M-5-33q5-5 10 0l2 19h-3l-1 14h-3l-.6-13-1.6 13h-3l-1-14h-2z"/><circle cx="0" cy="-39" r="4.6"/>${hc ? `<path d="M5-30V-52" class="stem"/><path class="um h${hc}" d="M-15-48C-13-62 21-63 24-48q-5-4-9.7 0-5-4-9.8 0-5-4-9.8 0-5-4-9.7 0z"/>` : ''}</g>`;
-  const taxi = (x, g) => `<g class="taxi" transform="translate(${x} ${g})"><path class="tx1" d="M0-14q0-9 9-10l17-2 14-14q3-3 8-3h32q5 0 8 4l11 14 13 3q5 1 5 7v9H0z"/><path class="tx2" d="M33-27 44-38h16v11zM64-38h14q4 0 6 3l7 8H64z"/><rect class="tx3" x="55" y="-49" width="16" height="6"/><path class="tx3" d="M113-20h5v5h-5z"/><circle cx="24" cy="-6" r="8.5"/><circle cx="92" cy="-6" r="8.5"/><circle class="hub" cx="24" cy="-6" r="3.5"/><circle class="hub" cx="92" cy="-6" r="3.5"/></g>`;
-  const wet = (seed, list, g, h) => { const r = rng(seed); return list.map(({ x, w, c, o = 1, d = 1.6 }) => { let p = ''; for (let y = 4; y < h - 4; y += 4.4) { const k = 1 - y / h, ww = w * (0.35 + r() * 0.75) * (0.7 + k * 0.4); if (r() > 0.12) p += R(x + (w - ww) / 2 + (r() - 0.5) * w * 0.4, g + y, ww, 1.4 + r() * 1.8); } return `<path class="wet ${c} lit" style="--o:${o};--d:${d}s" d="${p}"/>`; }).join(''); };
-  const tank = (x, y) => `<path class="roof" d="${R(x, y - 24, 34, 18)}M${x + 4} ${y - 6}v6h3v-6zM${x + 27} ${y - 6}v6h3v-6z"/>`;
-  const mast = (x, y, h) => `<path class="mast" d="M${x} ${y}v${-h}M${x - 9} ${y - h + 5}h18M${x - 6} ${y - h + 12}h12"/>`;
-  const swing = (a, b, sag) => `M${a[0]} ${a[1]}Q${(a[0] + b[0]) / 2} ${Math.max(a[1], b[1]) + sag} ${b[0]} ${b[1]}`;
-
-  /* 楼面窗户的灯跟着最近的招牌：该引理已验证，那一片才亮 */
-  const zoneLit = (geo, ids, stat) => (x, y, r) => {
-    let best, bd = 1e9; ids.forEach((id) => { const s = geo.signs[id], dx = Math.max(s.x - x, 0, x - s.x - s.w), dy = Math.max(s.y - y, 0, y - s.y - s.h), q = Math.hypot(dx, dy); if (q < bd) { bd = q; best = id; } });
-    const st = stat(N[best]), d = f((geo.ground - y) / geo.ground * 2.1);
-    if (st === 'VERIFIED' && r < 0.8) return `${r < 0.5 ? 'win-w' : r < 0.68 ? 'win-c' : 'win-r'} lit@${d}`;
-    if (st === 'LEASED' && r < 0.2) return `win-w lit@${d}`;
-    return null;
-  };
-
-  /* ---------- 三种构图：宽幅街景、手机直楼、工作台结构剖面 ---------- */
-  const V = (x, y, w, h, kind = 'tube', o = {}) => ({ x, y, w, h, dir: 'v', kind, ...o }), H = (x, y, w, h, kind = 'tube', o = {}) => ({ x, y, w, h, dir: 'h', kind, ...o });
-  const wideGeo = (() => {
-    const signs = {
-      pow_five_sub_self: { x: 726, y: 18, w: 446, h: 148, fs: 84, cap: 23, leg: 34 },
-      dvd_six: { x: 40, y: 324, w: 600, h: 40, fs: 26 }, dvd_two: { x: 44, y: 392, w: 238, h: 38 }, dvd_three: { x: 346, y: 392, w: 294, h: 38 }, dvd_five: { x: 712, y: 200, w: 474, h: 42, fs: 28 },
-      two_even: V(58, 446, 58, 150, 'box'), two_odd: H(134, 456, 138, 56, 'tube', { r: 28 }),
-      glue_six: V(292, 402, 44, 222, 'tube', { r: 6, tx: 306 }),
-      three_mod0: V(356, 448, 54, 168, 'tube', { r: 26 }), three_mod1: H(424, 448, 142, 50, 'box', { r: 4 }), three_mod2: V(580, 448, 54, 160),
-      glue_thirty: V(654, 268, 46, 290, 'box', { r: 4 }),
-      five_mod0: V(724, 264, 64, 240, 'box', { r: 6 }), five_mod1: H(812, 266, 268, 76, 'tube', { r: 38 }), five_mod2: V(1112, 264, 62, 254, 'tube', { r: 8 }),
-      five_mod3: H(822, 398, 248, 60, 'tube', { r: 6 }), five_mod4: H(816, 500, 250, 58, 'tube', { r: 6, rot: 6, tx: 890 }),
+      /* 仍不足 40px 的，向没有物件的一侧补足 */
+      const free = (o) => o.l >= 0 && o.r <= W && !r.some((q) => q !== o && q.l < o.r && o.l < q.r && q.t < o.b && o.t < q.b);
+      const grow = (o, side, step) => { const v = o[side]; o[side] += step; if (free(o)) return true; o[side] = v; return false; };
+      r.filter((o) => o.id !== T.root).sort((a, b) => (a.r - a.l) * (a.b - a.t) - (b.r - b.l) * (b.b - b.t)).forEach((o) => {
+        let go = true; while (o.r - o.l < 40 && go) go = [grow(o, 'l', -1), grow(o, 'r', 1)].some(Boolean);
+        go = true; while (o.b - o.t < 44 && go) go = [grow(o, 't', -1), grow(o, 'b', 1)].some(Boolean);
+      });
+      r.forEach((o) => { btn(o.id).style.cssText = `left:${o.l.toFixed(1)}px;top:${o.t.toFixed(1)}px;width:${(o.r - o.l).toFixed(1)}px;height:${(o.b - o.t).toFixed(1)}px`; });
     };
-    const edges = {
-      two_even: ['M87 446V430'], two_odd: ['M203 456V430'], three_mod0: ['M383 448V430'], three_mod1: ['M495 448V430'], three_mod2: ['M607 448V430'],
-      five_mod0: ['M756 264V242'], five_mod1: ['M946 266V242'], five_mod2: ['M1143 264V242'], five_mod3: ['M1070 428H1096V242'], five_mod4: ['M816 520H800V242'],
-      dvd_two: ['M163 392V364', [163, 378]], glue_six: ['M314 402V364'], dvd_three: ['M493 392V364', [493, 378]],
-      dvd_six: ['M622 324V66H726', [622, 236]], glue_thirty: ['M677 268V130H726'], dvd_five: ['M946 200V166', [946, 183]],
+    /* 全息标签：贴着物件上方，用一根细光线连回去，始终留在画面里 */
+    const seat = (t, o) => {
+      t.at = o; t.style.transform = `translate(${Math.round(o.x)}px,${Math.round(o.y)}px)`;
+      t.style.setProperty('--lx', `${Math.round(o.lx || 0)}px`); t.style.setProperty('--ly', `${Math.round(o.h)}px`); t.style.setProperty('--lh', `${Math.round(o.lh || 0)}px`);
     };
-    return { name: 'wide', W: 1360, H: 712, ground: 646, signs, edges };
-  })();
-  const wideArt = (geo, stat) => {
-    const g = geo.ground, x0 = -640, x1 = 2000, five = ['five_mod0', 'five_mod1', 'five_mod2', 'five_mod3', 'five_mod4'], amb = (p) => (x, y, r) => (r < p ? (r < p * 0.6 ? 'amb-w' : 'amb-c') : null);
-    const back = `${skyline(7, x0, x1, (x) => (x < 640 ? 440 : 330) - Math.abs(x - 640) * 0.03, g, 46, 120, 'far', { dy: 13, dx: 11, w: 4, h: 5, p: 0.16 })}
-      ${skyline(23, x0, x1, (x) => (x < 660 ? 470 : 300), g, 90, 170, 'mid', { dy: 21, dx: 18, w: 9, h: 9, p: 0.2, sign: true })}
-      ${facade(1216, 96, 190, g - 96, { seed: 5, wall: 'wall-n', lit: amb(0.3) })}${facade(1406, 230, 240, g - 230, { seed: 15, wall: 'wall-m', lit: amb(0.26) })}${facade(1650, 60, 260, g - 60, { seed: 25, wall: 'wall-n', lit: amb(0.26) })}
-      ${facade(-196, 286, 214, g - 286, { seed: 35, wall: 'wall-n', lit: amb(0.3) })}${facade(-440, 180, 240, g - 180, { seed: 45, wall: 'wall-m', lit: amb(0.26) })}${tank(-90, 286)}${mast(1290, 96, 60)}${tank(1330, 96)}`;
-    const main = `${tank(70, 326)}${mast(150, 326, 22)}${tank(500, 326)}<path class="mast" d="M610 326V52M634 326V52M610 52H634${Array.from({ length: 11 }, (_, i) => `M610 ${326 - i * 25}L634 ${301 - i * 25}M634 ${326 - i * 25}L610 ${301 - i * 25}`).join('')}"/>
-      ${facade(286, 384, 60, g - 384, { seed: 3, wall: 'wall-g', bw: 60, lit: () => null })}
-      ${facade(44, 356, 242, g - 356 - 40, { seed: 4, wall: 'wall-2', lit: zoneLit(geo, ['two_even', 'two_odd'], stat) })}
-      ${facade(346, 356, 294, g - 356 - 40, { seed: 8, wall: 'wall-3', side: 14, lit: zoneLit(geo, ['three_mod0', 'three_mod1', 'three_mod2'], stat) })}
-      ${facade(712, 206, 474, g - 206 - 40, { seed: 12, wall: 'wall-5', side: 20, lit: zoneLit(geo, five, stat) })}
-      ${tank(1130, 200)}<rect class="shopwall" x="654" y="${g - 74}" width="58" height="74"/>${shops(44, 596, g, 6)}${shops(712, 474, g, 9)}`;
-    const on = (id) => stat(N[id]) === 'VERIFIED';
-    const glow = five.concat(['two_even', 'two_odd', 'three_mod0', 'three_mod1', 'three_mod2', 'glue_six', 'glue_thirty']).filter(on).map((id) => { const s = geo.signs[id]; return { x: s.x, w: s.w, c: 'h' + hue(id), o: 0.75 - (g - s.y - s.h) / 900, d: f((g - s.y - s.h) / g * 2.1) }; });
-    const spill = [[60, 80], [240, 60], [420, 70], [560, 60], [770, 90], [980, 70], [1110, 60], [1250, 50], [-120, 60], [1480, 60]].map(([x, w]) => ({ x, w, c: 'spill', o: 0.4, d: 0 }));
-    const street = `<rect class="kerb" x="${x0}" y="${g}" width="${x1 - x0}" height="7"/><rect class="road" x="${x0}" y="${g + 7}" width="${x1 - x0}" height="${geo.H - g + 40}"/>${wet(31, spill.concat(glow), g + 7, geo.H - g - 6)}<rect class="fade" x="${x0}" y="${g + 7}" width="${x1 - x0}" height="${geo.H - g - 7}" fill="url(#${geo.name}-road)"/>
-      ${person(150, g + 3, 1, '3')}${person(338, g + 3, -1)}${person(536, g + 3, -1, '2')}${person(686, g + 3, 1, 'g')}${person(900, g + 3, 1)}${person(1210, g + 3, -1, '5')}${taxi(1020, g + 20)}`;
-    const wires = `<path class="wire" d="${swing([1206, 236], [1420, 150], 26)}${swing([1206, 250], [1420, 170], 34)}${swing([640, 344], [712, 330], 16)}${swing([-20, 330], [40, 338], 8)}"/>`;
-    return { back, main: main + wires, street };
+    const hang = (t) => {
+      const nid = t.dataset.tag, pin = t.classList.contains('pin'), b = geo.nodes[nid], x = box.left + b[0] * box.W, y0 = box.top + (b[1] - b[3] / 2) * box.H, y1 = box.top + (b[1] + b[3] / 2) * box.H, w = t.offsetWidth, h = t.offsetHeight, max = box.sw - w - 12;
+      /* 公告条只占左侧，它右边的标签可以一直放到顶栏下 */
+      const over = (tx) => (tx >= box.note + 8 ? box.head : box.safe);
+      if (nid === T.root) {
+        /* 竖屏把主塔标签放在塔的左侧，右侧留给开放节点 */
+        const k = box.W / geo.w, cx = box.left + geo.ring[0] * k, r = geo.ring[2] * k, tx = box.kind === 'tall' ? Math.max(12, cx - r * 1.1 - w) : Math.min(cx + r * 1.35, max), y = Math.max(box.top + geo.ring[1] / geo.h * box.H - h - 14, over(tx));
+        return seat(t, { x: tx, y, w, h, top: y0 });
+      }
+      let tx = Math.min(Math.max(x - w * (pin ? .72 : .3), box.min), max); if (y0 - h - 6 < over(tx) && x - box.note > 16 && x - box.note < w) tx = Math.min(box.note + 8, max);
+      const top = over(tx), gap = Math.min(pin ? Math.max(26, .05 * box.H) : 16, Math.max(6, y0 - h - top)); let y = y0 - h - gap, lh = gap; if (y < top) { y = y1 + 14; lh = 0; }
+      seat(t, { x: tx, y, w, h, lx: x - tx, lh, top: y0 });
+    };
+    /* 内层圆环挨得很近：短标签排成一行，各自垂一根线到自己的圆环 */
+    const row = (list) => {
+      if (!list.length) return; const px = (t) => box.left + geo.nodes[t.dataset.tag][0] * box.W; list.sort((a, b) => px(a) - px(b));
+      const ws = list.map((t) => t.offsetWidth), all = ws.reduce((a, v) => a + v + 6, -6), e = geo.nodes.two_even;
+      let x = Math.max(box.left + (e[0] + e[2] / 2) * box.W + 4, list.reduce((a, t) => a + px(t), 0) / list.length - all / 2);
+      const top = Math.min(...list.map((t) => { const b = geo.nodes[t.dataset.tag]; return box.top + (b[1] - b[3] / 2) * box.H; }));
+      list.forEach((t, i) => { const h = t.offsetHeight, b = geo.nodes[t.dataset.tag], y = top - h - 14; seat(t, { x, y, w: ws[i], h, lx: Math.max(3, Math.min(ws[i] - 3, px(t) - x)), lh: box.top + (b[1] - b[3] / 2) * box.H - y - h }); x += ws[i] + 6; });
+    };
+    /* 标签互不遮挡：先放悬停的，再放主塔；其余相撞时往下让，让不开就暂时隐去 */
+    const settle = (list) => {
+      const cross = (p, q) => p.x < q.x + q.w + 4 && q.x < p.x + p.w + 4 && p.y < q.y + q.h + 4 && q.y < p.y + p.h + 4, put = [];
+      list.forEach((t) => {
+        let bad = put.find((q) => cross(t.at, q.at));
+        if (bad && t.classList.contains('pin') && bad.classList.contains('pin')) { const y = bad.at.y + bad.at.h + 8; if (y + t.at.h <= t.at.top + 2) { seat(t, { ...t.at, y, lh: Math.max(0, t.at.top - y - t.at.h) }); bad = put.find((q) => cross(t.at, q.at)); } }
+        t.classList.toggle('away', !!bad); if (!bad) put.push(t);
+      });
+    };
+    const paint = () => {
+      if (!geo) return;
+      const show = hot || foc, pins = opt.pressed ? (sel ? [sel] : []) : opt.pins, minis = opt.pressed && box.mode === 'side' && box.W >= 1240 ? T.nodes.filter((n) => n.status === 'DECOMPOSED' && n.id !== T.root && n.id !== show && n.id !== sel) : [];
+      const full = (p, c) => `<div class="tag glass s-${N[p].status}${c}${p === T.root ? ' crown' : ''}" data-tag="${p}">${p === T.root ? `<em>${rootDone}/${rootAll}</em>` : ''}${tagHTML(N[p])}</div>`;
+      tags.innerHTML = (show && !pins.includes(show) ? full(show, ' hov') : '') + pins.map((p) => full(p, ' pin')).join('') + minis.map((n) => { const [a, b] = tally(n.id); return `<div class="tag mini glass s-${n.status}" data-tag="${n.id}"><b>÷${parseInt(n.title, 10)}</b><i>${a}/${b}</i></div>`; }).join('');
+      $$('.tag:not(.mini)', tags).forEach(hang); const small = $$('.mini', tags); row(small.filter((t) => t.dataset.tag !== 'dvd_five')); row(small.filter((t) => t.dataset.tag === 'dvd_five')); settle($$('.tag', tags));
+      $$('.fr', fx).forEach((g) => { const f = g.dataset.f; g.classList.toggle('on', f === hot || f === foc || f === sel); g.classList.toggle('foc', f === foc); g.classList.toggle('hit', !!hits && hits.has(f)); });
+      const on = show || sel; $('.routes', fx).innerHTML = on ? chain(on).filter((k) => geo.paths[k]).map((k) => { const [a, b] = tally(k); return geo.paths[k].split('/').map((p) => `<polyline${a === b ? '' : ' class="part"'} points="${p}"/>`).join(''); }).join('') : '';
+      el.classList.toggle('filt', !!hits); hots.querySelectorAll('button').forEach((b) => { if (opt.pressed) b.setAttribute('aria-pressed', b.dataset.node === sel); });
+    };
+    const setHot = (nid) => { if (hot !== nid) { hot = nid; paint(); } };
+    /* 触屏上物件很密：按离哪个物件最近来判定，不受热区边界影响；塔只在没有别的物件时才算 */
+    const near = (e) => {
+      const r = plane.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      return T.nodes.map((n) => {
+        const b = geo.nodes[n.id], ax = Math.abs(x - b[0] * box.W), ay = Math.abs(y - b[1] * box.H), w = b[2] * box.W / 2, h = b[3] * box.H / 2;
+        return { id: n.id, d: Math.hypot(Math.max(ax - w, 0), Math.max(ay - h, 0)) + (n.id === T.root ? 6 : 0), c: Math.hypot(ax / w, ay / h) };
+      }).filter((o) => o.d < 24).sort((p, q) => p.d - q.d || p.c - q.c)[0]?.id;
+    };
+    el.addEventListener('click', (e) => { const t = e.target.closest('[data-node],[data-tag]'), own = t && (t.dataset.node || t.dataset.tag), touch = e.detail > 0 && e.pointerType !== 'mouse' && !t?.dataset.tag, nid = own && !touch ? own : near(e) || own; if (nid) opt.pick(nid, btn(nid)); });
+    el.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') { const t = e.target.closest('[data-node],[data-tag]'); setHot(t ? t.dataset.node || t.dataset.tag : null); } });
+    el.addEventListener('pointerleave', () => setHot(null));
+    hots.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) { foc = e.target.dataset.node; paint(); } });
+    hots.addEventListener('focusout', () => { if (foc) { foc = null; paint(); } });
+
+    const layout = () => {
+      const o = opt.fit(); box = o; const k = o.kind; geo = SCENES[k];
+      if (k !== kind) { kind = k; draw(); }
+      Object.assign(plane.style, { left: `${o.left}px`, top: `${o.top}px`, width: `${o.W}px`, height: `${o.H}px` });
+      const m = $('.mirror', el); m.hidden = o.left <= 0; Object.assign(m.style, { left: `${o.left - o.W + 1}px`, top: `${o.top}px`, width: `${o.W}px`, height: `${o.H}px` });
+      placeHots(); paint();
+    };
+    /* 开场：光从已验证的拱门沿地面光路走到主塔一次，塔身光环落定。只用透明度 */
+    const run = () => {
+      if (calm.matches) return; const g = $('.run', fx), W = geo.w === 2560 ? 1 : .62, last = [];
+      const at = { 3: 350, 2: 1050, 1: 1900 };
+      T.nodes.forEach((n) => {
+        if (!geo.paths[n.id] || (n.status !== 'VERIFIED' && n.status !== 'DECOMPOSED')) return;
+        const segs = [];
+        for (const pts of geo.paths[n.id].split('/').map((q) => q.split(' ').map((p) => p.split(',').map(Number)))) for (let i = 1; i < pts.length; i++) { const [a, b] = [pts[i - 1], pts[i]], c = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (26 * W))); for (let j = 0; j < c; j++) segs.push([a[0] + (b[0] - a[0]) * j / c, a[1] + (b[1] - a[1]) * j / c, a[0] + (b[0] - a[0]) * (j + 1) / c, a[1] + (b[1] - a[1]) * (j + 1) / c]); }
+        const depth = chain(n.id).length - 1, start = n.status === 'VERIFIED' && depth === 1 ? 1500 : at[Math.min(depth, 3)] ?? 350, span = n.status === 'VERIFIED' ? 700 : 480;
+        segs.forEach((s, i) => { const ln = document.createElementNS('http://www.w3.org/2000/svg', 'path'); ln.setAttribute('d', `M${s.map((v) => v.toFixed(1)).join(' ').replace(/^(\S+ \S+) /, '$1L')}`); g.append(ln); last.push(ln.animate([{ opacity: 0 }, { opacity: .95, offset: .18 }, { opacity: 0 }], { duration: 620, delay: start + span * i / segs.length, fill: 'both', easing: 'ease-out' }).finished); });
+      });
+      const [cx, cy, rx, ry] = geo.ring, ring = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+      Object.entries({ cx, cy, rx, ry }).forEach(([k, v]) => ring.setAttribute(k, v)); ring.style.transformOrigin = `${cx}px ${cy}px`; g.append(ring);
+      last.push(ring.animate([{ opacity: 0, transform: 'translateY(-46px) scale(1.16)' }, { opacity: .9, offset: .55 }, { opacity: .9, transform: 'none', offset: .75 }, { opacity: 0, transform: 'none' }], { duration: 1700, delay: 2250, fill: 'both', easing: 'cubic-bezier(.2,.7,.2,1)' }).finished);
+      Promise.allSettled(last).then(() => { g.innerHTML = ''; });
+    };
+    return { layout, run, select(nid) { sel = nid; paint(); }, filter(s) { hits = s; paint(); }, btn, get box() { return box; } };
   };
 
-  const tallGeo = (() => {
-    const sx = (i) => 32 + i * 68, signs = {
-      pow_five_sub_self: { x: 20, y: 16, w: 350, h: 108, fs: 58, cap: 20, leg: 30 },
-      dvd_five: { x: 24, y: 154, w: 342, h: 42, fs: 24 }, dvd_six: { x: 24, y: 520, w: 342, h: 40, fs: 24 }, dvd_two: { x: 20, y: 588, w: 138, h: 40, fs: 20 }, dvd_three: { x: 168, y: 588, w: 200, h: 40, fs: 22 },
-      five_mod0: V(sx(0), 218, 50, 196, 'box', { r: 4 }), five_mod1: V(sx(1), 226, 50, 196, 'tube', { r: 24 }), five_mod2: V(sx(2), 216, 50, 188), five_mod3: V(sx(3), 224, 50, 196, 'tube', { r: 6 }), five_mod4: V(sx(4), 222, 50, 186, 'tube', { r: 6, rot: 3, tx: 342 }),
-      glue_thirty: H(24, 460, 272, 40, 'box', { r: 4, tx: 332, ty: 468 }), glue_six: H(24, 836, 272, 40, 'tube', { r: 6, tx: 332, ty: 844 }),
-      two_even: V(30, 646, 50, 150, 'box', { r: 4 }), two_odd: V(94, 652, 50, 150, 'tube', { r: 24 }), three_mod0: V(170, 646, 50, 158), three_mod1: V(240, 650, 50, 152, 'box', { r: 4 }), three_mod2: V(310, 646, 50, 146),
-    };
-    const up = (id, y) => { const s = signs[id]; return [`M${s.x + s.w / 2} ${s.y}V${y}`]; };
-    const edges = { five_mod0: up('five_mod0', 196), five_mod1: up('five_mod1', 196), five_mod2: up('five_mod2', 196), five_mod3: up('five_mod3', 196), five_mod4: up('five_mod4', 196), two_even: up('two_even', 628), two_odd: up('two_odd', 628), three_mod0: up('three_mod0', 628), three_mod1: up('three_mod1', 628), three_mod2: up('three_mod2', 628),
-      dvd_two: ['M89 588V560', [89, 574]], dvd_three: ['M268 588V560', [268, 574]], dvd_five: ['M195 154V124', [195, 139]], dvd_six: ['M24 540H14V70H20', [14, 502]], glue_thirty: ['M296 480H380V70H370'], glue_six: ['M296 856H380V540H366'] };
-    return { name: 'tall', W: 390, H: 1010, ground: 944, signs, edges };
-  })();
-  const tallArt = (geo, stat) => {
-    const g = geo.ground, five = ['five_mod0', 'five_mod1', 'five_mod2', 'five_mod3', 'five_mod4'];
-    const back = `${skyline(7, -420, 820, () => 330, g, 46, 110, 'far', { dy: 13, dx: 11, w: 4, h: 5, p: 0.16 })}${skyline(29, -420, 820, () => 420, g, 80, 150, 'mid', { dy: 21, dx: 18, w: 9, h: 9, p: 0.2, sign: true })}`;
-    const main = `${facade(24, 160, 342, 350, { seed: 12, wall: 'wall-5', lit: zoneLit(geo, five, stat) })}${facade(24, 526, 126, 350, { seed: 4, wall: 'wall-2', lit: zoneLit(geo, ['two_even', 'two_odd'], stat) })}${facade(150, 526, 216, 350, { seed: 8, wall: 'wall-3', lit: zoneLit(geo, ['three_mod0', 'three_mod1', 'three_mod2'], stat) })}${shops(24, 342, g, 7)}`;
-    const glow = [['two_even', 1], ['two_odd', 1], ['three_mod0', 1], ['three_mod1', 1], ['five_mod0', 0.7], ['glue_six', 0.6]].filter(([id]) => stat(N[id]) === 'VERIFIED').map(([id, o]) => { const s = geo.signs[id]; return { x: s.x, w: s.w, c: 'h' + hue(id), o: o * 0.7, d: 0.6 }; });
-    const street = `<rect class="kerb" x="-420" y="${g}" width="1240" height="7"/><rect class="road" x="-420" y="${g + 7}" width="1240" height="110"/>${wet(31, [{ x: 210, w: 60, c: 'spill', o: 0.4, d: 0 }].concat(glow), g + 7, geo.H - g - 6)}${person(120, g + 3, 1, '2')}${person(226, g + 3, -1, '3')}${person(330, g + 3, -1)}`;
-    return { back, main, street };
-  };
-
-  /* 工作台剖面：自动排布，任意深度。每个已拆解节点是一层钢架，下级挂在横梁上，楼体一直落到地面 */
-  const sectionGeo = (t = REAL) => {
-    const signs = {}, edges = {}, walls = [], LW = 46, GAP = 15, PAD = 9, LH = 42, DROP = 26, LEAF = 326, CROWN = 134, SHOP = 74, kindOf = (i) => (i % 2 ? 'tube' : 'box');
-    const broken = (n) => n.status === 'NEEDS_REPLAN';
-    const size = (n, d) => {
-      const c = t.ch(n.id); if (!c.length) return { n, w: LW + (broken(n) ? 26 : 0), h: LEAF + 60 };
-      const s = c.map((k) => size(k, d + 1)), min = tw(n.title, 20) + 58, w = Math.max(min, s.reduce((a, k) => a + k.w, 0) + GAP * (s.length - 1) + PAD * 2);
-      return { n, w, s, h: (d ? LH : CROWN + 10) + DROP + Math.max(...s.map((k) => k.h)) };
-    };
-    const b = size(t.root, 0), ground = Math.round(10 + b.h + SHOP);
-    const put = (b, x, y, d, i) => {
-      const { n } = b;
-      /* 相邻两块长短相差 30，挂在下面的名牌错开，不会相撞；断管朝空的一侧歪 */
-      if (!b.s) { signs[n.id] = V(x, y + (i % 2) * 8, LW, LEAF - (i % 2) * 38, kindOf(i), { r: [4, 23, 10][i % 3], rot: broken(n) ? -4 : 0 }); return; }
-      const h = d ? LH : CROWN; signs[n.id] = d ? { x, y, w: b.w, h, fs: 22 } : { x, y, w: b.w, h, fs: 84, cap: 22, leg: 40 };
-      if (d) walls.push({ x, y, w: b.w, h: ground - y, c: hue(n.id), d, ids: b.s.filter((k) => !k.s).map((k) => k.n.id) });
-      const inner = b.s.reduce((a, k) => a + k.w, 0) + GAP * (b.s.length - 1); let cx = x + (b.w - inner) / 2; const cy = y + h + DROP + (d ? 0 : 10);
-      b.s.forEach((k, q) => { put(k, cx, cy, d + 1, q); const s = signs[k.n.id], mx = f(s.x + s.w / 2); edges[k.n.id] = [`M${mx} ${s.y}V${y + h}`, k.s ? [mx, f((s.y + y + h) / 2)] : null]; cx += k.w + GAP; });
-    };
-    put(b, 10, 10, 0, 0);
-    return { name: 'section', W: Math.round(b.w + 20), H: ground + 62, ground, signs, edges, walls, tagK: 1.05 };
-  };
-  const secGeo = sectionGeo();
-  const sectionArt = (geo, stat) => {
-    const g = geo.ground, w = geo.W, x0 = -700, x1 = w + 700, outer = geo.walls.filter((o) => o.d === 1);
-    const main = geo.walls.map((o, i) => `${facade(o.x, o.y, o.w, o.h - 40, { seed: 4 + i * 5, wall: 'wall-' + o.c, bw: 44, lit: o.ids.length > 1 ? zoneLit(geo, o.ids, stat) : () => null })}<path class="leg" d="M${f(o.x + 2)} ${o.y}V${g}M${f(o.x + o.w - 2)} ${o.y}V${g}"/>`).join('') + outer.map((o, i) => shops(o.x, o.w, g, 6 + i * 3)).join('');
-    const glow = T.nodes.filter((n) => stat(n) === 'VERIFIED').map((n) => { const s = geo.signs[n.id]; return { x: s.x, w: s.w, c: 'h' + hue(n.id), o: 0.55, d: 1 }; });
-    const spill = outer.flatMap((o) => [0.2, 0.55, 0.85].map((k) => ({ x: o.x + o.w * k - 30, w: 60, c: 'spill', o: 0.36, d: 0 })));
-    const end = outer[outer.length - 1], street = `<rect class="kerb" x="${x0}" y="${g}" width="${x1 - x0}" height="7"/><rect class="road" x="${x0}" y="${g + 7}" width="${x1 - x0}" height="600"/>${wet(31, spill.concat(glow), g + 7, geo.H - g - 6)}<rect class="fade" x="${x0}" y="${g + 7}" width="${x1 - x0}" height="${geo.H - g - 7}" fill="url(#${geo.name}-road)"/>
-      ${person(120, g + 3, 1, '3')}${person(330, g + 3, -1)}${person(f(outer[0].x + outer[0].w + 8), g + 3, 1, 'g')}${person(f(end.x + end.w + 30), g + 3, -1, '2')}${taxi(f(end.x + end.w * 0.42), g + 22)}`;
-    return { back: `${skyline(7, x0, x1, () => g * 0.42, g, 46, 110, 'far', { dy: 13, dx: 11, w: 4, h: 5, p: 0.16 })}${skyline(41, x0, x1, () => g * 0.58, g, 80, 150, 'mid', { dy: 21, dx: 18, w: 9, h: 9, p: 0.22, sign: true })}`, main, street };
-  };
-
-  const breaker = (x, y, on) => `<g class="brk${on ? ' on' : ''}" transform="translate(${x} ${y})"><rect x="-13" y="-10" width="26" height="20"/><path d="${on ? 'M0-7V7' : 'M0-7v2M0 5v2M0 5 7-4'}"/></g>`;
-  const sceneSVG = (geo, art, o = {}) => {
-    const stat = (n) => (o.after && n.status !== 'DECOMPOSED' ? 'VERIFIED' : n.status), a = art(geo, stat), lv = (n) => leavesOf(n.id).every((l) => stat(l) === 'VERIFIED');
-    const grads = ['2', '3', '5', 'g'].map((h) => `<radialGradient id="${geo.name}-h${h}" class="h${h}"><stop class="g0" offset="0"/><stop class="g1" offset=".45"/><stop class="g2" offset="1"/></radialGradient>`).join('');
-    let cable = '', sw = '';
-    T.nodes.forEach((n) => { const e = geo.edges[n.id]; if (!e) return; const on = lv(n), s = geo.signs[n.id]; cable += `<g class="cb h${hue(n.id)}" data-id="${n.id}"><path class="cb-o" d="${e[0]}"/><path class="cb-i" d="${e[0]}"/>${on ? `<g class="lit" style="--d:${f((geo.ground - s.y) / geo.ground * 2.1 + 0.15)}s"><path class="cb-h" d="${e[0]}"/><path class="cb-k" d="${e[0]}"/></g>` : ''}</g>`; if (e[1]) sw += breaker(...e[1], on); });
-    const order = [...T.nodes].sort((p, q) => (q.status === 'DECOMPOSED') - (p.status === 'DECOMPOSED'));
-    const body = order.map((n) => { const g = geo.signs[n.id]; return n.id === T.root ? crownG(n, g, geo, stat, o.after) : n.status === 'DECOMPOSED' ? lintelG(n, g, stat, o.after) : signG(n, g, geo, stat(n), o.after); }).join('');
-    return `<svg class="scene ${geo.name}${o.boot && !calm.matches ? ' boot' : ''}" viewBox="0 0 ${geo.W} ${geo.H}" role="group" aria-label="证明树招牌，用方向键移动，回车选中"><defs>${grads}<linearGradient id="${geo.name}-road" x2="0" y2="1"><stop class="r0" offset=".1"/><stop class="r1" offset="1"/></linearGradient></defs><g aria-hidden="true">${a.back}${a.main}${a.street}${cable}</g><g class="route" aria-hidden="true"></g><g aria-hidden="true">${sw}</g>${body}</svg>`;
-  };
-  const bindScene = (svg, geo, pick) => {
-    const focus = (id) => { $$('.sg', svg).forEach((g) => g.setAttribute('tabindex', g.dataset.id === id ? 0 : -1)); $(`.sg[data-id="${id}"]`, svg).focus(); };
-    svg.addEventListener('click', (e) => { const g = e.target.closest('.sg'); if (g) pick(g.dataset.id); });
-    svg.addEventListener('keydown', (e) => {
-      const g = e.target.closest('.sg'); if (!g) return;
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(g.dataset.id); return; }
-      const v = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key]; if (!v) return; e.preventDefault();
-      const c = (s) => [s.x + s.w / 2, s.y + s.h / 2], a = c(geo.signs[g.dataset.id]); let best = null, bd = Infinity;
-      Object.entries(geo.signs).forEach(([id, s]) => { const p = c(s), dx = p[0] - a[0], dy = p[1] - a[1], al = dx * v[0] + dy * v[1], off = Math.abs(dx * v[1]) + Math.abs(dy * v[0]); if (al <= 4) return; const k = al + off * 1.8; if (k < bd) { bd = k; best = id; } });
-      if (best) focus(best);
-    });
-  };
-  const paint = (svg, geo, id, after) => {
-    const path = chain(N[id]), ids = path.map((n) => n.id);
-    $$('.sg', svg).forEach((g) => { const on = g.dataset.id === id; g.classList.toggle('on', on); g.classList.toggle('via', !on && ids.includes(g.dataset.id)); g.setAttribute('aria-pressed', on); g.setAttribute('tabindex', on ? 0 : -1); });
-    $('.route', svg).innerHTML = path.filter((n) => geo.edges[n.id]).map((n) => `<path class="${after || live(n) ? 'rt-on' : 'rt-off'}" d="${geo.edges[n.id][0]}"/>`).join('');
-  };
-  const markRows = (r, id) => $$('.row', r).forEach((b) => { const o = b.dataset.id === id; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); });
-
-  /* ---------- 线路表：逐层缩进，8 层以内都放得下 ---------- */
-  const CHEV = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>';
-  const circuit = (t, o = {}) => {
-    const shut = o.collapsed || new Set();
-    const row = (n, top) => {
-      if (o.show && !o.show.has(n.id)) return '';
-      const c = t.ch(n.id), [a, b] = tally(n, t), who = n.status === 'DECOMPOSED' ? `${a} / ${b}` : n.by || (o.inert ? '' : '无人认领'), Tg = o.inert ? 'div' : 'button';
-      return `<li class="h${o.inert ? 'g' : hue(n.id)}${live(n, t) ? ' live' : ''}${o.show && n.status !== o.hit ? ' ctx' : ''}"><div class="rowx"><${Tg} class="row${o.sel === n.id ? ' on' : ''}" ${o.inert ? '' : `type="button" data-id="${n.id}" aria-pressed="${o.sel === n.id}"`}>${icon(n.status)}<span class="r-t"><b>${tex(n.title)}</b>${o.inert ? '' : `<code>${n.id}</code>`}</span><span class="r-w">${who}</span><span class="r-s">${PM.status[n.status]}</span></${Tg}>${c.length && !top && !o.inert ? `<button type="button" class="fold" data-fold="${n.id}" aria-expanded="${!shut.has(n.id)}" aria-label="${shut.has(n.id) ? '展开' : '收起'}${esc(n.title)}的子引理">${CHEV}</button>` : '<span class="fold"></span>'}</div>${c.length && !shut.has(n.id) ? `<ul>${c.map((k) => row(k)).join('')}</ul>` : ''}</li>`;
-    };
-    return `${o.show ? `<p class="ctx-n">${PM.status[o.hit]} ${t.hits(o.hit)} 个，灰色行是所属上级</p>` : ''}<ul class="circ">${row(t.root, true)}</ul>`;
-  };
-
-  /* ---------- 供电说明、票券、工单 ---------- */
-  const power = (n) => {
-    const q = (k) => `「${k.title}」`, up = N[n.parent];
-    if (n.status === 'OPEN') return `还没有人认领。验证通过后，电流会接到${q(up)}。`;
-    if (n.status === 'LEASED') return `${n.by} 正在证明。验证通过后，电流会接到${q(up)}。`;
-    if (n.status === 'NEEDS_REPLAN') return `已连续失败 ${n.failures} 次，需要 Planner 复核拆解。`;
-    const cut = chain(n).find((k) => !live(k)); if (!cut) return '';
-    const [a, b] = tally(cut);
-    return cut === n ? `底层引理已验证 ${a} / ${b}，还差 ${b - a} 个才能通电。` : `电流已通到${q(cut)}，那里还差 ${b - a} 个引理。`;
-  };
+  /* ---------- 节点详情 ---------- */
   const KW = /\b(theorem|by|have|obtain|exact|rcases|with)\b/g, lean = (s) => esc(s).replace(KW, '<b>$1</b>');
-  const who = (n) => (n.status === 'VERIFIED' ? ['证明者', n.by] : n.status === 'LEASED' ? ['认领者', n.by] : null);
-  const ticket = (id, demo) => {
-    const n = N[id], w = who(n), [a, b] = tally(n), d = chain(n).length, split = n.status === 'DECOMPOSED', st = demo && !split ? 'VERIFIED' : n.status;
-    /* 假设全部验证后：状态跟着招牌走，真实进度单独写在“目前”一栏 */
-    const facts = demo ? [split && ['底层引理', `${b} / ${b}`], ['目前', split ? `${a} / ${b}` : PM.status[n.status]], ['层级', `第 ${d} 层`], ['难度档', n.tier]].filter(Boolean).slice(0, 3) : [w, n.leaseMin && ['租约剩余', `${n.leaseMin} 分钟`], n.failures && ['失败', `${n.failures} 次`], n.status === 'DECOMPOSED' && ['底层引理', `${a} / ${b}`], ['层级', `第 ${d} 层`], ['难度档', n.tier]].filter(Boolean).slice(0, 3);
-    return `<div class="tkt"><div class="tkt-a"><h2 class="tkt-t" tabindex="-1">${tex(n.title)}</h2><p>${plate(st)}<code>${n.id}</code></p></div><dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><p class="tkt-p">${demo ? '假设全部验证后：电流已接到楼顶。' : tex(power(n))}</p><a class="btn ink" href="#/workbench">在工作台查看</a></div>`;
+  const ACT = { OPEN: ['认领节点', '提交证明', '提出拆分'], LEASED: ['提交证明', '报告失败'], NEEDS_REPLAN: ['重新拆解', '添加指引'], DECOMPOSED: ['重新拆解'], VERIFIED: [] };
+  const detail = (id, tg = 'h2', link) => {
+    const n = N[id], c = kids(id), [a, b] = tally(id), up = N[n.parent];
+    const facts = [n.status === 'VERIFIED' && ['证明者', n.by], n.status === 'LEASED' && ['认领者', n.by], n.leaseMin && ['租约剩余', `${n.leaseMin} 分钟`], n.status === 'DECOMPOSED' && ['底层引理已验证', `${a} / ${b}`], n.failures && ['失败', `${n.failures} 次`], ['层级', `第 ${chain(id).length} 层`], ['难度档', n.tier], n.ms && ['验证耗时', `${n.ms} ms`]].filter(Boolean);
+    const sub = tg === 'h2' ? 'h3' : 'h4', go = (k) => `<li><button type="button" class="s-${k.status}" data-go="${k.id}">${mark(k.status)}<span>${tex(k.title)}</span><em>${ST[k.status]}</em></button></li>`;
+    return `<article class="det s-${n.status}"><header><${tg} class="det-t" tabindex="-1">${tex(n.title)}</${tg}><p>${state(n.status)}<code>${n.id}</code></p></header>
+      <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      ${n.guidance ? `<section><${sub}>指引</${sub}><p>${n.guidance.search(POW) >= 0 ? tex(n.guidance) : seg(n.guidance)}</p></section>` : ''}
+      <div class="acts">${ACT[n.status].map((x, i) => `<button type="button" class="btn${i ? ' q' : ''}" data-demo>${x}</button>`).join('')}${link ? `<a class="btn q" href="#/workbench">在工作台查看</a>` : ''}<button type="button" class="btn q" data-copy="${esc(n.id)}" data-what="节点 ID">复制节点 ID</button></div>
+      <section><${sub}>Lean 命题</${sub}><pre>${lean(n.statement)}</pre></section>
+      ${n.proof ? `<section><${sub}>证明代码</${sub}><pre>${lean(n.proof)}</pre></section>` : ''}
+      ${up ? `<section><${sub}>上级</${sub}><ul class="rel">${go(up)}</ul></section>` : ''}${c.length ? `<section><${sub}>子引理</${sub}><ul class="rel">${c.map(go).join('')}</ul></section>` : ''}</article>`;
   };
-  const sheetHTML = (id, tg = 'h2') => {
-    const n = N[id], c = kids(id), up = chain(n), w = who(n), [a, b] = tally(n);
-    const facts = [w, n.leaseMin && ['租约剩余', `${n.leaseMin} 分钟`], n.status === 'OPEN' && ['认领者', '无人认领'], n.failures && ['失败', `${n.failures} 次`], n.status === 'DECOMPOSED' && ['底层引理', `${a} / ${b} 已验证`], ['层级', `第 ${up.length} 层`], ['难度档', n.tier], n.ms && ['验证耗时', `${n.ms} ms`]].filter(Boolean);
-    const acts = { OPEN: ['认领节点', '提交证明', '提出拆分'], LEASED: ['提交证明', '报告失败'], NEEDS_REPLAN: ['重新拆解', '添加指引'], DECOMPOSED: ['重新拆解'], VERIFIED: [] }[n.status];
-    return `<article class="wo"><header><${tg} class="wo-t" tabindex="-1">${tex(n.title)}</${tg}><p>${plate(n.status)}<code>${n.id}</code></p></header>
-      ${n.status === 'NEEDS_REPLAN' ? `<p class="haz">${WARN}<span>已连续失败 ${n.failures} 次，需要 Planner 复核拆解。</span></p>` : ''}
-      <dl class="form">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-      <div class="acts">${acts.map((x, i) => `<button type="button" class="btn ${i ? 'oln' : 'ink'}" data-demo>${x}</button>`).join('')}<button type="button" class="btn oln" data-copy="${esc(n.id)}" data-what="节点 ID">复制节点 ID</button></div>
-      ${n.guidance ? `<section><h3>指引</h3><p>${tex(n.guidance)}</p></section>` : ''}
-      <section><h3>供电线路</h3><ol class="feed">${up.map((k, i) => `<li class="${live(k) ? 'live' : ''}">${i ? `<button type="button" data-go="${k.id}">${tex(k.title)}</button>` : `<b>${tex(k.title)}</b>`}<span>${live(k) ? '已通电' : '未通电'}</span></li>`).join('')}</ol>${n.status === 'VERIFIED' || n.status === 'DECOMPOSED' ? `<p class="sm">${tex(power(n))}</p>` : ''}</section>
-      <section><h3>Lean 命题</h3><pre tabindex="0">${lean(n.statement)}</pre></section>
-      <section><h3>证明代码</h3>${n.proof ? `<pre tabindex="0">${lean(n.proof)}</pre>` : '<p class="sm">还没有提交证明。</p>'}</section>
-      ${c.length ? `<section><h3>子引理</h3><ul class="subs">${c.map((k) => `<li><button type="button" data-go="${k.id}">${icon(k.status)}<span>${tex(k.title)}</span><em>${PM.status[k.status]}</em></button></li>`).join('')}</ul></section>` : ''}</article>`;
-  };
-
-  /* ---------- 状态 ---------- */
-  let sel = 'two_odd', wsel = 'five_mod3', filter = 'ALL', mode = 'map', after = false, booted = false, current = null; const collapsed = new Set();
-  const homeGeo = () => (wide.matches ? [broad.matches ? wideGeo : { ...wideGeo, tagK: 1.25 }, wideArt] : [tallGeo, tallArt]);
 
   /* ---------- 首页 ---------- */
+  let current = null, booted = false, wsel = 'five_mod3', filter = 'ALL', docked = null;
   const home = $('#v-home'), on = L.online;
-  const MEAN = [['VERIFIED', '灯管常亮，挂着证明者的名字'], ['LEASED', '亮一半，挂着认领者的名字'], ['OPEN', '灯管未通电，等人认领'], ['NEEDS_REPLAN', '灯管断裂短路，要改拆法'], ['DECOMPOSED', '钢架横梁，边灯数出已亮的底层引理']];
+  const [claim, rest] = [S.tagline.slice(0, S.tagline.indexOf('，')), S.tagline.slice(S.tagline.indexOf('，') + 1)], cutAt = claim.indexOf('拆成') + 2;
   home.innerHTML = `
-    <section class="hero" aria-label="证明街区"><div class="hero-in">
-      <div class="copy"><h1 tabindex="-1">${S.name}</h1><p class="lead">${seg(S.tagline)}</p>
-        <div class="cta"><a class="btn go" href="#/join">接入</a><a class="btn line" href="#/monitor">查看监控</a><a class="tl" href="${S.feedback}" target="_blank" rel="noopener">反馈问题</a></div>
-        <p class="online"><b>${on.total}</b> 人在线，近 ${L.windowMin} 分钟活跃<span class="tagx">示例数据</span></p></div>
-      <div class="street" id="homeScene"></div>
-      <div class="swap"><p id="swapL">招牌供电</p><div class="seg" role="group" aria-labelledby="swapL"><button type="button" data-after="0">当前进度</button><button type="button" data-after="1">全部验证后</button></div></div></div></section>
-    <section class="pave"><div class="wrap">
-      <div id="homeTicket" aria-live="polite"></div></div>
-      <div class="wrap mean"><p>${seg('每块招牌是一个引理。下面的招牌全部亮起，电流才能接到上一层，最后点亮楼顶的原定理。')}</p><ul>${MEAN.map(([s, t]) => `<li>${plate(s)}<span>${seg(t)}</span></li>`).join('')}</ul></div></section>
-    <section class="dir wrap"><h2>角色</h2><ul>${PM.roles.map((r) => `<li><h3>${r.name}</h3><div><b>${r.title}</b><p>${seg(r.text)}</p></div><span class="d-n"><b>${on[r.name]}</b> 人在线</span></li>`).join('')}</ul></section>
-    <section class="join" id="join"><div class="wrap"><h2 tabindex="-1">接入</h2>
-      <ol class="plug">${PM.steps.map((s, i) => `<li><i>${i + 1}</i><div><h3>${esc(s.title)}</h3><p>${seg(s.text)}</p></div></li>`).join('')}</ol>
-      <div class="inst"><div class="tabs" role="tablist" aria-label="操作系统">${PM.platforms.map((p) => `<button type="button" role="tab" id="tab-${p.id}" aria-controls="panel" data-os="${p.id}">${p.label}</button>`).join('')}</div><div id="panel" role="tabpanel"></div><p class="note">${esc(S.installNote)}</p></div>
-      <div class="qq"><img src="${S.qr}" width="150" height="150" alt="ProofMesh QQ 群二维码"><div><h3>QQ 群</h3><p class="qqn">${S.qq}</p><div class="acts"><button type="button" class="btn ink" data-copy="${S.qq}" data-what="群号">复制群号</button><a class="btn oln" href="${S.qqUrl}" target="_blank" rel="noopener">打开加群链接</a></div></div></div>
-    </div></section>`;
-  let boots = 0;
-  const renderHome = (boot) => {
-    const [geo, art] = homeGeo(), box = $('#homeScene'); box.innerHTML = sceneSVG(geo, art, { after, boot });
-    const svg = $('svg', box); bindScene(svg, geo, pickHome); paint(svg, geo, sel, after); $('#homeTicket').innerHTML = ticket(sel, after);
-    $$('[data-after]').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.after === '1') === after));
-    if (boot) { const me = ++boots; setTimeout(() => me === boots && svg.classList.remove('boot'), 4900); }
+    <section class="hero" id="hero" aria-label="${S.name} 证明广场">
+      <div class="copy" id="copy">
+        <div class="pitch"><h1 tabindex="-1"><span class="name">${S.name}</span><span class="vh">，</span><span class="big"><span class="l1">${claim.slice(0, cutAt)}</span><span class="l2"><svg viewBox="0 0 100 60" aria-hidden="true"><path d="M1-16v26l24 24h62"/><path class="pt" d="m88 24 9 3v14h-9z"/></svg><span>${claim.slice(cutAt)}</span></span></span></h1>
+        <p class="lead">${seg(rest)}</p></div>
+        <div class="more"><p class="online"><b>${on.total}</b> 人在线<span class="eg">示例数据</span></p><p class="links"><a class="btn go" href="#/join">接入</a><a href="#/workbench">工作台<span class="cnt">${T.nodes.length} 个节点</span></a><a href="#/monitor">监控</a><a href="${S.feedback}" target="_blank" rel="noopener">反馈问题</a></p></div>
+        <section class="console glass" id="join" aria-labelledby="h-join"><h2 id="h-join" tabindex="-1">接入</h2><div class="tabs" role="tablist" aria-label="操作系统">${PM.platforms.map((p) => `<button type="button" role="tab" id="tab-${p.id}" aria-controls="panel" data-os="${p.id}">${p.label}</button>`).join('')}</div><div id="panel" role="tabpanel"></div></section>
+      </div>
+      <div class="dock glass" id="dock" role="region" aria-label="节点详情" hidden></div>
+      ${sceneHTML('plaza')}
+    </section>
+    <section class="steps wrap" aria-labelledby="h-steps"><h2 id="h-steps">接入步骤</h2><ol>${PM.steps.map((s, i) => `<li><i aria-hidden="true">${i + 1}</i><h3>${esc(s.title)}</h3><p>${seg(s.text)}</p></li>`).join('')}</ol><p class="note">${seg(S.installNote)}</p></section>
+    <section class="roles" aria-labelledby="h-roles"><div class="wrap"><h2 id="h-roles">角色</h2><ul>${PM.roles.map((r) => `<li><div class="gate"><h3>${r.name}</h3><b>${r.title}</b><p>${seg(r.text)}</p><span><em>${on[r.name]}</em> 人在线</span></div></li>`).join('')}</ul></div></section>
+    <section class="qq hall" aria-labelledby="h-qq"><img data-art="hall" alt="" loading="lazy"><div class="veil"></div><div class="wrap"><div class="qq-in"><img src="${S.qr}" width="168" height="168" alt="${S.name} QQ 群二维码"><div><h2 id="h-qq">QQ 群</h2><p class="qqn">${S.qq}</p><p class="acts"><button type="button" class="btn" data-copy="${S.qq}" data-what="群号">复制群号</button><a class="btn q" href="${S.qqUrl}" target="_blank" rel="noopener">打开加群链接</a></p></div></div></div></section>`;
+
+  const clear = () => { const t = $('#top'), n = $('.notice'), r = n ? n.getBoundingClientRect() : null; return { safe: under(), head: t.offsetTop + t.offsetHeight + 8, note: r ? r.right : 0 }; };
+  const under = () => { const e = $(notes.length ? '#notices' : '#top'); return e.offsetTop + e.offsetHeight + 8; };
+  const PAD = () => (vw() < 700 ? 20 : Math.max(24, Math.min(56, vw() * .03)));
+  /* 首屏三种构图：侧栏（文字压在左侧楼体上）、叠放（横图在上）、竖图 */
+  const homeFit = () => {
+    const sw = vw(), hero = $('#hero'), pad = PAD(), E = EDGE.wide; let o, mode;
+    if (isTall()) { const H = sw * 16 / 9; mode = 'tall'; o = { kind: 'tall', W: sw, H, left: 0, top: 0, sh: H }; }
+    else {
+      /* 侧栏至少要 344px；高度给出的画面太宽时缩小画面，而不是放弃侧栏 */
+      const tall = Math.max(innerHeight, 620), W = Math.min(Math.min(Math.max(tall, sw * 9 / 16), (tall - 56) / (E.low - .02)) * 16 / 9, (sw - 344 - pad - 24) / (1 - E.left)), H = W * 9 / 16, left = sw - W;
+      if (sw >= 1180 && H >= 620) { const sh = Math.min(tall, H); mode = 'side'; o = { kind: 'wide', W, H, left, top: Math.max(-.02 * H, Math.min(0, sh - 56 - E.low * H), sh - H), sh, col: Math.min(left + E.left * W - pad - 24, 500) }; }
+      else { const w = Math.min(sw / .82, Math.max(sw / .92, innerHeight * 1.5)), h = w * 9 / 16; mode = 'stack'; o = { kind: 'wide', W: w, H: h, left: sw - w, top: 0, sh: h * .95 }; }
+    }
+    hero.className = `hero is-${mode}${mode === 'side' && o.sh < 760 ? ' is-low' : ''}${docked && mode === 'side' ? ' docked' : ''}`; hero.style.setProperty('--sh', `${Math.round(o.sh)}px`); hero.style.setProperty('--pad', `${pad}px`); hero.style.setProperty('--col', `${Math.round(o.col || 0)}px`); hero.style.setProperty('--gate', `${Math.round(o.top + E.gate * o.H)}px`);
+    return { ...o, sw, ...clear(), min: mode === 'side' ? pad + o.col + 14 : 12, mode };
   };
-  const spark = (svg, id) => { if (calm.matches || !svg) return; const g = $(`.sg[data-id="${id}"] .spark`, svg); if (!g) return; g.classList.remove('zap'); g.getBoundingClientRect(); g.classList.add('zap'); };
-  const pickHome = (id) => { sel = wsel = id; const [geo] = homeGeo(), svg = $('#homeScene svg'); paint(svg, geo, id, after); if (!after) spark(svg, id); $('#homeTicket').innerHTML = ticket(id, after); if (!wide.matches) openSheet(ticket(id, after)); };
+  const openHome = (id) => {
+    wsel = id;
+    if (plaza.box.mode !== 'side') { openSheet(detail(id, 'h2', true)); return; }
+    const d = $('#dock'), was = docked; docked = id; d.className = `dock glass s-${N[id].status}`; d.style.top = `${under()}px`; plaza.select(id);
+    d.innerHTML = `<button type="button" class="ib x" data-undock aria-label="关闭详情">${CLOSE}</button>${detail(id, 'h2', true)}`; d.hidden = false; $('#copy').inert = true; $('#hero').classList.add('docked'); d.scrollTop = 0;
+    if (!was && !calm.matches) d.animate([{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
+    $('.det-t', d).focus({ preventScroll: true });
+  };
+  const undock = (foc) => { if (!docked) return; const id = docked; docked = null; $('#dock').hidden = true; $('#copy').inert = false; $('#hero').classList.remove('docked'); plaza.select(null); if (foc) plaza.btn(id).focus({ preventScroll: true }); };
+  const plaza = makeScene('plaza', { fit: homeFit, pins: ['pow_five_sub_self', 'five_mod3'], pick: openHome });
 
   const guess = /Win/i.test(navigator.platform || '') ? 'windows' : /Mac/i.test(navigator.platform || '') ? 'macos' : 'linux';
   const setOS = (id, foc) => {
     const p = PM.platforms.find((x) => x.id === id);
     $$('[data-os]').forEach((b) => { const o = b.dataset.os === id; b.setAttribute('aria-selected', o); b.tabIndex = o ? 0 : -1; if (o && foc) b.focus(); });
     $('#panel').setAttribute('aria-labelledby', 'tab-' + id);
-    $('#panel').innerHTML = `<div class="cmd"><code tabindex="0"><span aria-hidden="true">${esc(p.prompt)} </span>${esc(p.command).replace(/([^:/]\/)(?=\w)/g, '$1<wbr>')}</code><button type="button" class="btn go" data-copy="${esc(p.command)}" data-what="安装命令">复制命令</button></div><p>${esc(p.hint)}需要 ${esc(S.requires)}。</p>`;
+    $('#panel').innerHTML = `<div class="cmd"><code><span aria-hidden="true">${esc(p.prompt)} </span>${esc(p.command).replace(/([^:/]\/)(?=\w)/g, '$1<wbr>').replace(/\| \w+$/, '<span class="nw">$&</span>')}</code><button type="button" class="btn" data-copy="${esc(p.command)}" data-what="安装命令">复制命令</button></div><p>${seg(p.hint)}<span class="nw">需要 ${esc(S.requires)}。</span></p>`;
   };
   setOS(guess);
   $('.tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-os]'); if (b) setOS(b.dataset.os); });
   $('.tabs').addEventListener('keydown', (e) => { const l = PM.platforms.map((p) => p.id), i = l.indexOf(e.target.dataset.os), k = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (k === undefined) return; e.preventDefault(); setOS(l[(k + l.length) % l.length], true); });
 
   /* ---------- 监控 ---------- */
-  const mon = $('#v-monitor'), times = (n, s) => s.repeat(n), fmt = (n) => n.toLocaleString('en-US');
-  /* 楼的窗子一样大，总数多的楼就更宽更高；窗光统一，只有已合并的楼换成绿光并亮起楼顶招牌 */
-  const cols = (n) => (n > 26 ? 5 : n > 9 ? 4 : 3), PED = { 0: '3', 2: '2', 3: '', 5: '5' };
-  const tower = (t, i) => {
-    const merged = t.done === t.total, bg = skyline(11 + i * 6, -60, 360, () => 176, 300, 44, 84, 'mid', { dy: 21, dx: 18, w: 9, h: 9, p: 0.2, sign: true });
-    return `<li class="${merged ? 'merged' : ''}"><div class="lot"><svg class="lot-bg" viewBox="0 0 300 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${bg}</svg>
-        <p class="sgn"><b>${t.done}</b> / ${t.total}</p>
-        <div class="blk w${i % 3}" style="--c:${cols(t.total)}" role="img" aria-label="${t.total} 个引理中已验证 ${t.done} 个"><div class="wins">${Array.from({ length: t.total }, (_, k) => `<i class="${k < t.done ? 'p' : ''}"></i>`).join('')}</div><div class="shopf s${i % 2}"></div></div>
-        <div class="refl" aria-hidden="true"><i style="--c:${cols(t.total)};--o:${f(0.25 + t.done / t.total * 0.55)}"></i></div>${i in PED ? `<svg class="ped" viewBox="-20 -64 48 66" aria-hidden="true">${person(0, 0, 1, PED[i])}</svg>` : ''}${i === 4 ? `<svg class="cab" viewBox="-2 -51 122 56" aria-hidden="true">${taxi(0, 0)}</svg>` : ''}</div>
-      <div class="cap"><button type="button" data-task="${t.id}">${esc(t.module).replace(/\./g, '.<wbr>')}</button><code>${t.id}</code><p>${t.owner} 负责，优先级 ${t.priority}</p><p class="tst">${icon(merged ? 'VERIFIED' : 'LEASED')}${t.status}</p></div></li>`;
-  };
-  /* 数字用电表的滚轮字格，读屏读完整数字 */
-  const reel = (v) => `<span class="vh">${v}</span><span class="reel" aria-hidden="true">${[...String(v)].map((c) => (c === ',' ? '<u>,</u>' : `<i>${c}</i>`)).join('')}</span>`;
-  const knife = (on) => `<svg class="knife" viewBox="0 0 44 92" aria-hidden="true"><path class="wr${on ? ' hot' : ''}" d="M22 0V14"/><path class="wr${on ? ' hot' : ''}" d="M22 74V92"/><path class="jaw" d="M13 10h5v14h-5zM26 10h5v14h-5zM12 64h20v12H12z"/><path class="blade${on ? ' hot' : ''}" d="${on ? 'M22 70V12' : 'M22 70 40 26'}"/><path class="grip" d="${on ? 'M16 40h12' : 'M26 45l11 5'}"/><circle class="piv" cx="22" cy="70" r="3.4"/></svg>`;
-  const when = (i) => (i === 23 ? '最近 1 小时' : `${23 - i} 小时前`), U = 18;
-  const kv = (o) => o.map(([k, v]) => `<div><dt>${k}</dt><dd>${reel(v)}</dd></div>`).join('');
-  mon.innerHTML = `<div class="wrap">
-    <div class="ph"><h1 tabindex="-1">监控</h1><p>数据截至 ${L.updated}，不会变化<span class="tagx">示例数据</span></p></div>
-    <section class="alerts" aria-label="告警">${L.alerts.map((a) => `<div class="${a.level === '注意' ? 'hz' : 'nt'}">${a.level === '注意' ? WARN : INFO}<p><b>${a.level}</b>${seg(a.text)}</p>${a.text.startsWith('five_mod4') ? '<button type="button" class="btn ink" data-open="five_mod4">查看节点</button>' : ''}</div>`).join('')}</section>
-    </div>
-    <section class="city" aria-labelledby="h-ct"><div class="city-bg" aria-hidden="true"><svg viewBox="0 0 1360 380" preserveAspectRatio="xMidYMax">${skyline(7, -1300, 2660, (x) => 120 + Math.abs(x - 900) * 0.06, 380, 46, 110, 'far', { dy: 13, dx: 11, w: 4, h: 5, p: 0.16 })}${skyline(23, -1300, 2660, (x) => 190 - Math.abs(x - 500) * 0.05, 380, 80, 150, 'mid', { dy: 21, dx: 18, w: 9, h: 9, p: 0.22, sign: true })}</svg></div>
-      <div class="wrap"><div class="sh"><h2 id="h-ct">任务进度</h2><p>一扇窗是一个引理，亮窗为已验证。列出 ${PM.taskList.length} 个任务，共 ${L.tasks.total} 个。</p></div><ul>${PM.taskList.map(tower).join('')}</ul></div></section>
-    <div class="wrap"><div class="board">
-      <section class="b-sl" aria-labelledby="h-sl"><h2 id="h-sl">编译槽位 <b>${L.slots.busy}/${L.slots.total}</b></h2><div class="bus" aria-hidden="true"></div>
-        <div class="b-in"><ol>${Array.from({ length: L.slots.total }, (_, i) => `<li class="${i < L.slots.busy ? 'busy' : ''}">${knife(i < L.slots.busy)}<em>${i < L.slots.busy ? '编译中' : '空闲'}</em><b>${i + 1}</b></li>`).join('')}</ol><dl class="row3">${kv([['排队', L.slots.queued], ['已完成', L.slots.done], ['失败', L.slots.failed]])}</dl></div></section>
-      <section class="b-on" aria-labelledby="h-on"><h2 id="h-on">在线 <b>${on.total}</b></h2><div class="bus" aria-hidden="true"></div>
-        <div class="b-in"><ul>${PM.roles.map((r) => `<li><span>${r.name}</span><b>${on[r.name]}</b><span class="tubes" aria-hidden="true">${times(on[r.name], '<i></i>')}</span></li>`).join('')}</ul></div></section>
-      <section class="b-tk" aria-labelledby="h-tk"><h2 id="h-tk">任务 <b>${L.tasks.total}</b></h2><div class="bus" aria-hidden="true"></div><div class="b-in"><dl>${kv([['进行中', L.tasks.active], ['已合并', L.tasks.merged], ['开放节点', L.tasks.openNodes], ['证明中节点', L.tasks.leasedNodes]])}</dl></div></section>
-      <section class="b-oc" aria-labelledby="h-oc"><h2 id="h-oc">成果</h2><div class="bus" aria-hidden="true"></div><div class="b-in"><dl>${kv([['验证代码行数', fmt(L.outcomes.verifiedLines)], ['已验证叶子', L.outcomes.verifiedLeaves], ['采纳拆分', L.outcomes.acceptedDecompositions], ['协助交接', L.outcomes.assistedHandoffs]])}</dl></div></section></div>
-    <section class="load" aria-labelledby="h-ld"><div class="sh"><h2 id="h-ld">验证通过率 <b>${L.verify.passRate}%</b></h2><p>近 24 小时验证 ${L.verify.runs} 次，编译 ${fmt(L.verify.compileSeconds)} 秒</p></div>
-        <div class="key"><span><i class="ok"></i>通过 ${L.verify.passed}</span><span><i class="no"></i>未通过 ${L.verify.runs - L.verify.passed}</span><output id="read"></output></div>
-        <div class="chart" id="chart" tabindex="0" role="group" aria-label="每小时验证次数，一格为一次。用左右方向键逐小时查看"><div class="ax" aria-hidden="true">${[0, 5, 10].map((v) => `<span style="bottom:${v * U}px">${v}</span>`).join('')}</div>
-          <div class="plot" style="height:${11 * U + 8}px">${[5, 10].map((v) => `<s style="bottom:${v * U}px"></s>`).join('')}${L.hourly.map(([a, b], i) => `<div class="col" data-i="${i}">${times(a, '<i class="ok"></i>')}${times(b, '<i class="no"></i>')}</div>`).join('')}</div>
-          <div class="xt" aria-hidden="true">${[0, 5, 11, 17, 23].map((i) => `<span style="left:${(i + 0.5) / 24 * 100}%">${i === 23 ? '最近' : 23 - i + ' 小时前'}</span>`).join('')}</div></div>
+  const mon = $('#v-monitor'), when = (i) => (i === 23 ? '最近 1 小时' : `${23 - i} 小时前`), PEAK = 11;
+  const kv = (o) => o.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  const bars = L.hourly.map(([a, b], i) => `<div class="col" data-i="${i}"><span>${a + b || ''}</span>${b ? `<i class="no" style="height:calc(var(--u)*${b})"></i>` : ''}${a ? `<i class="ok" style="height:calc(var(--u)*${a})"></i>` : ''}</div>`).join('');
+  mon.innerHTML = `
+    <section class="band hall" aria-labelledby="h-mon"><img data-art="hall" alt=""><div class="veil"></div><div class="wrap"><h1 id="h-mon" tabindex="-1">监控</h1><p class="sub">数据截至 <time>${L.updated}</time><span class="eg">示例数据</span></p><p class="sub">刷新间隔 ${L.refreshSec} 秒，<span class="nw">演示版不刷新</span></p>
+      <ul class="alerts" aria-label="告警">${L.alerts.map((a) => `<li class="glass ${a.level === '注意' ? 's-NEEDS_REPLAN' : 's-DECOMPOSED'}"><b>${a.level}</b><span>${seg(a.text)}</span>${a.text.startsWith('five_mod4') ? '<button type="button" class="btn q" data-open="five_mod4">查看节点</button>' : ''}</li>`).join('')}</ul></div></section>
+    <svg class="rails" aria-hidden="true"></svg><div class="wrap floor">
+      <section class="pnl glass verify" id="p-ver" aria-labelledby="h-ver"><header><h2 id="h-ver">验证通过率</h2><p class="huge">${L.verify.passRate}<small>%</small></p><dl class="inl">${kv([['近 24 小时验证', `${L.verify.runs} 次`], ['通过', L.verify.passed], ['未通过', L.verify.runs - L.verify.passed], ['编译用时', `${fmt(L.verify.compileSeconds)} 秒`]])}</dl></header>
+        <div class="key"><span><i class="ok"></i>通过</span><span><i class="no"></i>未通过</span><output id="read"></output></div>
+        <div class="chart" id="chart" tabindex="0" role="group" aria-label="近 24 小时每小时验证次数，用左右方向键逐小时查看"><div class="ax" aria-hidden="true">${[0, 5, 10].map((v) => `<span style="bottom:calc(var(--u)*${v})">${v}</span>`).join('')}</div>
+          <div class="plot" style="--n:${PEAK}">${[5, 10].map((v) => `<s style="bottom:calc(var(--u)*${v})"></s>`).join('')}${bars}</div><div class="refl" aria-hidden="true">${bars}</div>
+          <div class="xt" aria-hidden="true">${[0, 5, 11, 17, 23].map((i) => `<span style="left:${(i + .5) / 24 * 100}%">${i === 23 ? '最近' : `${23 - i} 小时前`}</span>`).join('')}</div></div>
         <details><summary>以表格查看每小时数据</summary><div class="tw" tabindex="0" role="region" aria-label="每小时数据表"><table><thead><tr><th scope="col">时间</th><th scope="col">通过</th><th scope="col">未通过</th></tr></thead><tbody>${L.hourly.map(([a, b], i) => `<tr><th scope="row">${when(i)}</th><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table></div></details></section>
-    <div class="duo"><section class="rank" aria-labelledby="h-lb"><div class="sh"><h2 id="h-lb">贡献排行</h2><p>${esc(PM.scoring)}</p></div><table><thead><tr><th scope="col">名次</th><th scope="col">成员</th><th scope="col" class="bar"><span class="vh">积分条</span></th><th scope="col" class="n">积分</th><th scope="col" class="n">叶子</th><th scope="col" class="n">拆分</th></tr></thead><tbody>${PM.leaderboard.map((m, i) => `<tr><td>${i + 1}</td><th scope="row">${m.member}<small>${m.online ? '在线' : '离线'}</small></th><td class="bar"><i class="${m.online ? '' : 'dim'}" style="width:${m.score / PM.leaderboard[0].score * 100}%"></i></td><td class="n"><b>${m.score}</b></td><td class="n">${m.leaves}</td><td class="n">${m.splits}</td></tr>`).join('')}</tbody></table></section>
-      <section class="log" aria-labelledby="h-ac"><div class="sh"><h2 id="h-ac">最近动态</h2></div><ol>${PM.activity.map((a) => `<li><time>${a.when}</time><p><b>${a.who}</b> ${a.what}</p><button type="button" data-open="${a.node}"><code>${a.node}</code></button></li>`).join('')}</ol></section></div></div>`;
+      <section class="pnl glass slots" id="p-slot" aria-labelledby="h-slot"><h2 id="h-slot">编译槽位</h2><p class="huge">${L.slots.busy}<small>/${L.slots.total}</small></p>
+        <ol>${Array.from({ length: L.slots.total }, (_, i) => { const b = i < L.slots.busy; return `<li class="${b ? 's-LEASED' : 's-OPEN'}"><svg viewBox="0 0 44 78" aria-hidden="true"><path class="post" d="M3 8 9 3v72H3zM35 14l6-5v66h-6z"/><path class="pl" d="M11 12 33 19v32H11z"/><path class="sill" d="M11 58h22M11 72h22"/></svg><span>${b ? '编译中' : '空闲'}</span></li>`; }).join('')}</ol>
+        <dl class="grid">${kv([['运行中', L.slots.running], ['排队', L.slots.queued], ['已完成', L.slots.done], ['失败', L.slots.failed]])}</dl></section></div>
+    <section class="wall"><div class="wrap">
+      <section aria-labelledby="h-on"><h2 id="h-on">在线 <b>${on.total}</b></h2><p class="hint">近 ${L.windowMin} 分钟活跃</p><dl>${kv(PM.roles.map((r) => [r.name, on[r.name]]))}</dl></section>
+      <section aria-labelledby="h-tk"><h2 id="h-tk">任务 <b>${L.tasks.total}</b></h2><dl>${kv([['进行中', L.tasks.active], ['已合并', L.tasks.merged], ['开放节点', L.tasks.openNodes], ['证明中节点', L.tasks.leasedNodes]])}</dl></section>
+      <section aria-labelledby="h-oc"><h2 id="h-oc">成果</h2><dl>${kv([['已验证叶子', L.outcomes.verifiedLeaves], ['采纳拆分', L.outcomes.acceptedDecompositions], ['验证代码行数', fmt(L.outcomes.verifiedLines)], ['协助交接', L.outcomes.assistedHandoffs]])}</dl></section></div></section>
+    <div class="deck"><div class="wrap two">
+      <section class="pnl glass" id="p-list" aria-labelledby="h-list"><h2 id="h-list">任务进度</h2><p class="hint">列出 ${PM.taskList.length} 个任务，共 ${L.tasks.total} 个</p><ul class="tasks">${PM.taskList.map((t) => { const m = t.done === t.total; return `<li class="${m ? 's-VERIFIED' : 's-DECOMPOSED'}"><button type="button" data-task="${t.id}">${esc(t.module).replace(/\./g, '.<wbr>')}</button><p class="meta"><code>${t.id}</code><span>${t.owner} 负责</span><span>优先级 ${t.priority}</span></p><p class="tst">${mark(m ? 'VERIFIED' : 'DECOMPOSED')}${t.status}</p><p class="num"><b>${t.done}</b>/${t.total}</p><div class="way" role="img" aria-label="已验证 ${t.done} / ${t.total}"><i style="width:${t.done / t.total * 100}%"></i></div></li>`; }).join('')}</ul></section>
+      <section class="pnl glass" id="p-lb" aria-labelledby="h-lb"><h2 id="h-lb">贡献排行</h2><p class="hint">${seg(PM.scoring)}</p><table class="lb"><thead><tr><th scope="col">名次</th><th scope="col">成员</th><th scope="col" class="n">叶子</th><th scope="col" class="n">拆分</th><th scope="col" class="n">积分</th></tr></thead><tbody>${PM.leaderboard.map((m, i) => `<tr class="${m.online ? '' : 'off'}"><td>${i + 1}</td><th scope="row">${m.member}<small>${m.online ? '在线' : '离线'}</small></th><td class="n">${m.leaves}</td><td class="n">${m.splits}</td><td class="n"><b>${m.score}</b></td></tr>`).join('')}</tbody></table></section></div></div>
+    <section class="act hall" aria-labelledby="h-act"><img data-art="hall" alt="" loading="lazy"><div class="veil"></div><div class="wrap"><h2 id="h-act">最近动态</h2><ol>${PM.activity.map((a) => `<li class="s-${a.what === '验证通过' ? 'VERIFIED' : a.what === '认领' ? 'LEASED' : 'DECOMPOSED'}">${mark(a.what === '验证通过' ? 'VERIFIED' : a.what === '认领' ? 'LEASED' : 'DECOMPOSED')}<p><b>${a.who}</b> ${a.what}</p><button type="button" data-open="${a.node}"><code>${a.node}</code></button><time>${a.when}</time></li>`).join('')}</ol></div></section>`;
+
   const chart = $('#chart'); let ci = 23;
-  const setCol = (i, say) => { ci = Math.max(0, Math.min(23, i)); $$('.col', chart).forEach((c, k) => c.classList.toggle('on', k === ci)); const [a, b] = L.hourly[ci], o = $('#read'); o.setAttribute('aria-live', say ? 'polite' : 'off'); o.textContent = `${when(ci)}：通过 ${a}，未通过 ${b}`; };
+  const setCol = (i, say) => { ci = Math.max(0, Math.min(23, i)); $$('.col', chart).forEach((c) => c.classList.toggle('on', +c.dataset.i === ci)); const [a, b] = L.hourly[ci], o = $('#read'); o.setAttribute('aria-live', say ? 'polite' : 'off'); o.textContent = `${when(ci)}：通过 ${a}，未通过 ${b}`; };
   setCol(23);
   ['pointerover', 'pointerdown'].forEach((t) => chart.addEventListener(t, (e) => { const c = e.target.closest('.col'); if (c) setCol(+c.dataset.i); }));
   chart.addEventListener('keydown', (e) => { const k = { ArrowRight: ci + 1, ArrowLeft: ci - 1, Home: 0, End: 23 }[e.key]; if (k === undefined) return; e.preventDefault(); setCol(k, true); });
 
+  /* 长廊地面的两条光线从画面底边走出来，转折后成为两块面板的侧边 */
+  const HALL = { r: 2560 / 900, violet: [310 / 2560, -580 / 365], cyan: [1905 / 2560, 850 / 365] };
+  const layMonitor = () => {
+    const band = $('.band', mon), w = band.clientWidth, h = band.clientHeight, W = Math.max(w, h * HALL.r), im = $('img', band), left = w < 700 ? Math.min(0, w * .62 - W * .38) : 0, wide = innerWidth >= 1000;
+    const m = mon.getBoundingClientRect(), rc = (sel) => { const o = $(sel, mon).getBoundingClientRect(); return { l: o.left - m.left + 1, r: o.right - m.left - 1, t: o.top - m.top, b: o.bottom - m.top }; }, ver = rc('#p-ver');
+    /* 宽屏把画面往下移，让画中的紫线刚好落在面板左边，不必折返 */
+    const sink = wide ? Math.max(0, Math.min(W / HALL.r - h, (ver.l - HALL.violet[0] * W) / -HALL.violet[1] + 22)) : 0;
+    im.style.cssText = `width:${W}px;height:${W / HALL.r}px;left:${left}px;top:${h - W / HALL.r + sink}px`;
+    const svg = $('.rails', mon); svg.style.display = wide ? '' : 'none'; if (!wide) return;
+    const slot = rc('#p-slot'), list = rc('#p-list'), lb = rc('#p-lb'), act = rc('.act ol'), bend = ver.t - 14, up = 76, out = Math.min(26, ver.l - 8);
+    /* 从画面底边上方 76px 开始与画中的光线重合，只朝面板外缘走：先碰到外缘就在交点转为竖直，否则在面板上方拐一次 */
+    const start = ([x0, k], to) => {
+      const x = x0 * W + left - k * sink, hit = h + (to - x) / k; if (hit < h - up) return `M${to} ${h}`;
+      return `M${x - k * up} ${h - up}${hit <= bend ? `L${to} ${hit}` : `L${x + k * (bend - h)} ${bend}H${to}`}`;
+    };
+    const aside = (x, d, from, to) => `V${from + 8}l${d * out} ${out * .7}V${to - 8 - out * .7}L${x} ${to - 8}`;
+    svg.setAttribute('viewBox', `0 0 ${m.width} ${m.height}`); svg.setAttribute('width', m.width); svg.setAttribute('height', m.height);
+    svg.innerHTML = [['v', `${start(HALL.violet, ver.l)}${aside(ver.l, -1, ver.b, list.t)}V${list.b + 8}l${-out} ${out * .7}V${act.t - 6}l16 16H${act.l - 2}`], ['c', `${start(HALL.cyan, slot.r)}${aside(slot.r, 1, slot.b, lb.t)}V${lb.b}`]].map(([c, d]) => `<path class="g ${c}" d="${d}"/><path class="${c}" d="${d}"/>`).join('');
+  };
+
   /* ---------- 工作台 ---------- */
-  const work = $('#v-workbench'), task = PM.taskList.find((t) => t.id === T.task), cnt = (s) => T.nodes.filter((n) => n.status === s).length;
-  const deep = [];
-  for (let d = 0; d < 8; d++) { deep.push({ id: `d${d}`, parent: d ? `d${d - 1}` : null, status: d === 7 ? 'OPEN' : 'DECOMPOSED', title: `第 ${d + 1} 层` }); const s = { 1: 'VERIFIED', 3: 'VERIFIED', 5: 'LEASED', 6: 'NEEDS_REPLAN' }[d]; if (s) deep.push({ id: `s${d}`, parent: `d${d}`, status: s, title: `第 ${d + 2} 层旁支` }); }
-  const [dn, dt] = tally(N[T.root]);
-  work.innerHTML = `<div class="wrap">
-    <div class="ph"><h1 tabindex="-1">${esc(T.module)}</h1><p><code>${T.task}</code> ${T.owner} 负责，优先级 ${task.priority}<span class="tagx">示例数据</span></p><p class="dn"><b>${dn} / ${dt}</b> 个底层引理已验证</p></div>
-    <div class="tools"><div class="chips" role="group" aria-label="按状态筛选"><button type="button" data-f="ALL">全部 <b>${T.nodes.length}</b></button>${Object.keys(PM.status).map((s) => `<button type="button" data-f="${s}">${icon(s)}${PM.status[s]} <b>${cnt(s)}</b></button>`).join('')}</div>
-      <div class="seg" role="group" aria-label="视图"><button type="button" data-mode="map">楼体图</button><button type="button" data-mode="list">线路表</button></div></div>
-    <div class="desk"><div id="stage"></div><aside id="insp" aria-label="引理工单"></aside></div>
-    <details class="deep"><summary>8 层深的证明树怎么看</summary><p>${seg('线路表每深一层只缩进一小格，已拆解的节点可以收起。下面是版式示例，不是真实任务。')}</p>${circuit(treeOf(deep), { inert: true })}</details></div>`;
-  const workGeo = () => (roomy.matches ? [secGeo, sectionArt] : [tallGeo, tallArt]);
-  const showSet = () => { if (filter === 'ALL') return null; const s = new Set(); T.nodes.filter((n) => n.status === filter).forEach((n) => chain(n).forEach((k) => s.add(k.id))); return s; };
-  const renderStage = () => {
-    const st = $('#stage'), map = mode === 'map'; st.className = map ? 'is-map' : 'is-list';
-    if (map) { const [geo, art] = workGeo(); st.innerHTML = sceneSVG(geo, art); const svg = $('svg', st); bindScene(svg, geo, pickWork); paint(svg, geo, wsel); if (filter !== 'ALL') { svg.classList.add('filt'); $$('.sg, .cb', svg).forEach((g) => g.classList.add(N[g.dataset.id].status === filter ? 'hit' : 'off')); }; }
-    else st.innerHTML = circuit(REAL, { sel: wsel, collapsed, show: showSet(), hit: filter });
-    $$('[data-f]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.f === filter)); $$('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+  const work = $('#v-workbench'), task = PM.taskList.find((t) => t.id === T.task), count = (s) => T.nodes.filter((n) => n.status === s).length;
+  work.innerHTML = `
+    <section class="lab" id="lab" aria-labelledby="h-work"><div class="lab-t"><h1 id="h-work" tabindex="-1">${esc(T.module).replace('.', '.<wbr>')}</h1><p class="sub"><code>${T.task}</code><span>${T.owner} 负责</span><span>优先级 ${task.priority}</span></p><p class="prog"><b>${rootDone}/${rootAll}</b> 底层引理已验证<span class="eg">示例数据</span></p></div>${sceneHTML('map')}</section>
+    <svg class="rails" aria-hidden="true"></svg><div class="deck"><div class="wrap desk"><div class="tree"><div class="chips" role="group" aria-label="按状态筛选"><button type="button" data-f="ALL">全部 <b>${T.nodes.length}</b></button>${Object.keys(ST).map((s) => `<button type="button" class="s-${s}" data-f="${s}">${mark(s)}${ST[s]} <b>${count(s)}</b></button>`).join('')}</div><p class="hint" id="ctx" aria-live="polite"></p><ul id="rows" aria-label="证明树"></ul></div><aside class="insp glass" id="insp" aria-label="节点详情"></aside></div></div>`;
+  /* 逐层缩进的光路：竖线是上级的光路，折角接到本节点，颜色与虚实随状态。层数不限 */
+  const renderTree = () => {
+    const hit = filter === 'ALL' ? null : new Set(T.nodes.filter((n) => n.status === filter).map((n) => n.id)), show = hit && new Set([...hit].flatMap(chain)), out = [];
+    const walk = (n, rails, last) => {
+      const d = rails.length, c = kids(n.id).filter((k) => !show || show.has(k.id)), [a, b] = tally(n.id);
+      out.push(`<li class="s-${n.status}${hit && !hit.has(n.id) ? ' ctx' : ''}${c.length ? ' has' : ''}" style="--d:${d}">${rails.slice(0, -1).map((r, i) => (r ? `<i class="rl" style="--k:${i + 1}"></i>` : '')).join('')}${d ? `<i class="rl${last ? ' end' : ''}" style="--k:${d}"></i><svg class="el" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 0v3l9 9h14"/></svg>` : ''}<button type="button" data-row="${n.id}"${n.id === wsel ? ' aria-current="true"' : ''}>${mark(n.status)}<span class="t"><b>${tex(n.title)}</b><code>${n.id}</code></span><span class="w">${n.status === 'DECOMPOSED' ? `${a}/${b}` : n.by || ''}</span><span class="s">${ST[n.status]}</span><span class="vh">第 ${d + 1} 层</span></button></li>`);
+      c.forEach((k, i) => walk(k, [...rails, i < c.length - 1], i === c.length - 1));
+    };
+    walk(N[T.root], [], true); $('#rows').innerHTML = out.join('');
+    $('#ctx').textContent = hit ? `${ST[filter]} ${hit.size} 个，淡色行是所属上级` : `${T.nodes.length} 个节点，第 1 层是原定理`;
+    $$('[data-f]').forEach((b) => b.setAttribute?.('aria-pressed', b.dataset.f === filter)); map.filter(hit);
   };
-  const renderInsp = () => { $('#insp').innerHTML = sheetHTML(wsel); };
-  const openSheet = (html) => { const d = $('#sheet'); $('#sheetIn').innerHTML = `<button type="button" class="ibtn x" data-x aria-label="关闭">${CLOSE}</button>${html}`; if (!d.open) d.showModal(); d.scrollTop = 0; };
-  $('#sheet').addEventListener('close', () => document.body.append($('#toast')));
-  const pickWork = (id) => {
-    wsel = id; renderInsp(); const hid = chain(N[id]).slice(1).filter((k) => collapsed.delete(k.id)).length, miss = filter !== 'ALL' && N[id].status !== filter && mode === 'list' && !$(`#stage [data-id="${id}"]`);
-    if (miss) filter = 'ALL'; if (hid || miss) renderStage();
-    const svg = $('#stage svg.scene'); if (svg) { paint(svg, workGeo()[0], id); spark(svg, id); } else markRows($('#stage'), id); if (!wide.matches) openSheet(sheetHTML(id));
+  const labFit = () => {
+    const sw = vw(), lab = $('#lab'), pad = Math.max(PAD(), $('.desk', work).getBoundingClientRect().left + (sw >= 1000 ? parseFloat(getComputedStyle($('.desk', work)).paddingLeft) : 0)), E = EDGE.wide, room = clear().head + 66; let o, mode;
+    /* 最远一排拱门上方留出一张标签的高度 */
+    if (isTall()) { const H = sw * 16 / 9, head = Math.max(under() + 4, room + (notes.length ? 44 : 0)), top = head - EDGE.tall.gate * H; mode = 'tall'; o = { kind: 'tall', W: sw, H, left: 0, top, sh: head + (EDGE.tall.low - EDGE.tall.gate + .015) * H }; }
+    else {
+      const head = Math.max(under() + 8, room), side = sw >= 1000, cap = head + Math.max(284, innerHeight * .48 - 96), W0 = sw / (side ? 1 : .92), H = Math.min(W0 * 9 / 16, side ? (cap - head) / (E.low + .025 - E.gate) : 1e4), W = H * 16 / 9;
+      mode = side ? 'side' : 'stack'; o = { kind: 'wide', W, H, left: sw - W, top: head - E.gate * H, sh: head + (E.low + .025 - E.gate) * H };
+    }
+    lab.className = `lab is-${mode}`; lab.style.setProperty('--sh', `${Math.round(o.sh)}px`); lab.style.setProperty('--pad', `${Math.round(pad)}px`); lab.style.setProperty('--col', `${Math.round(o.left + E.left * o.W - pad - 20)}px`);
+    return { ...o, sw, ...clear(), min: 12, mode };
   };
+  const twoCol = () => innerWidth >= 1000;
+  /* 广场外圈的光从画面里接出来，沿左缘走到证明树的第一层 */
+  const layDesk = () => {
+    map.layout(); const svg = $('.rails', work), on = twoCol(); svg.style.display = on ? '' : 'none'; if (!on) return;
+    const m = work.getBoundingClientRect(), b = map.box, k = b.W / 2560, d = $('.desk', work).getBoundingClientRect().top - m.top, r = $('#rows .mk').getBoundingClientRect(), x = Math.max(8, r.left - m.left - 38), y = r.top - m.top + r.height / 2;
+    const p = (a, c) => [b.left + a * k, b.top + c * k], [x1, y1] = p(892, 1160), turn = d + 10, dd = `M${p(880, 1100).join(' ')}L${x1} ${y1}L${x1 - (turn - y1)} ${turn}H${x + 14}L${x} ${turn + 14}V${y - 12}l12 12H${r.left - m.left - 7}`;
+    svg.setAttribute('viewBox', `0 0 ${m.width} ${m.height}`); svg.setAttribute('width', m.width); svg.setAttribute('height', m.height); svg.innerHTML = `<path class="g v" d="${dd}"/><path class="v" d="${dd}"/>`;
+  };
+  const pick = (id, sheet = true) => {
+    wsel = id; if (filter !== 'ALL' && N[id].status !== filter) { filter = 'ALL'; renderTree(); }
+    $$('[data-row]').forEach((b) => (b.dataset.row === id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
+    map.select(id); $('#insp').innerHTML = detail(id); $('#insp').scrollTop = 0; $('#insp').className = `insp glass s-${N[id].status}`;
+    if (sheet && !twoCol()) openSheet(detail(id));
+  };
+  const map = makeScene('map', { fit: labFit, pins: [], pressed: true, pick: (id) => pick(id) });
+
+  /* ---------- 弹出详情：打开时写入一条历史，返回键先关闭它 ---------- */
+  const sheet = $('#sheet');
+  const openSheet = (html) => {
+    $('#sheetIn').innerHTML = `<button type="button" class="ib x" data-x aria-label="关闭详情">${CLOSE}</button>${html}`; sheet.className = `glass ${$('.det', sheet).className.match(/s-\w+/)[0]}`;
+    if (!sheet.open) { sheet.showModal(); history.pushState({ sheet: 1, k: entry }, ''); } sheet.scrollTop = 0; $('.det-t', sheet).focus({ preventScroll: true });
+  };
+  const closeSheet = () => { if (history.state?.sheet) history.back(); else sheet.close(); };
+  sheet.addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
+  sheet.addEventListener('close', () => document.body.append($('#toast')));
+  addEventListener('popstate', () => { if (sheet.open && !history.state?.sheet) sheet.close(); });
 
   /* ---------- 公告 ---------- */
   let notes = PM.notices.filter((n) => !(store.get('pm-cyberpunk-notes') || '').includes(n.text));
   const renderNotes = () => {
-    const box = $('#notices'), pos = PM.notices.filter((n) => notes.includes(n)).indexOf(notes[0]) + 1; box.hidden = !notes.length;
-    box.innerHTML = `<div class="wrap">${notes.map((n, i) => `<div class="notice"><b class="${n.level === '注意' ? 'w' : ''}">${n.level}</b><span>${esc(n.text)}</span><button type="button" class="ibtn" data-note="${i}" aria-label="关闭这条${n.level}">${CLOSE}</button></div>`).join('')}${notes.length > 1 ? `<button type="button" class="nextn" data-nextn aria-label="下一条公告，当前第 ${pos} 条，共 ${notes.length} 条">${pos}/${notes.length}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>` : ''}</div>`;
+    const box = $('#notices'), n = notes[0]; box.hidden = !n; rootEl.classList.toggle('noted', !!n); if (!n) { box.innerHTML = ''; return; }
+    const pos = PM.notices.filter((x) => notes.includes(x)).indexOf(n) + 1;
+    box.innerHTML = `<div class="notice glass ${n.level === '注意' ? 's-NEEDS_REPLAN' : 's-DECOMPOSED'}"><b>${n.level}</b><span>${seg(n.text)}</span>${notes.length > 1 ? `<button type="button" class="ib nx" data-next aria-label="下一条公告，当前第 ${pos} 条，共 ${notes.length} 条">${pos}/${notes.length}${NEXT}</button>` : ''}<button type="button" class="ib" data-note aria-label="关闭这条${n.level}">${CLOSE}</button></div>`;
   };
-  renderNotes();
 
   /* ---------- 顶栏、页脚、主题 ---------- */
-  $('#nav').innerHTML = PM.nav.map((n) => (n.href ? `<a href="${n.href}">${n.label}</a>` : `<button type="button" data-missing>${n.label}</button>`)).join('');
-  $('#gh').href = S.repo; $('#gh').target = '_blank'; $('#gh').rel = 'noopener';
-  $('#foot').innerHTML = `<div class="wrap"><p>${S.name} 设计演示。成员、任务与数字均为示例数据。</p><p><a href="${S.repo}" target="_blank" rel="noopener">GitHub</a><a href="${S.feedback}" target="_blank" rel="noopener">反馈问题</a></p></div>`;
-  const root = document.documentElement;
-  const setTheme = (t, save) => {
-    root.dataset.theme = t; if (save) store.set('pm-cyberpunk-theme', t); const b = $('#theme'), d = t === 'dark', lab = d ? '切换到浅色' : '切换到深色'; b.setAttribute('aria-label', lab); b.title = lab;
-    b.innerHTML = d ? '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.8" fill="currentColor"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M16.4 3.6l-2.1 2.1M5.7 14.3l-2.1 2.1" stroke="currentColor" stroke-width="2"/></svg>' : '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.8 12.3A7.4 7.4 0 0 1 7.7 3.2a7.4 7.4 0 1 0 9.1 9.1Z" fill="currentColor"/></svg>';
+  $('#nav').innerHTML = PM.nav.map((n) => (n.href ? `<a href="${n.href}"${n.href === '#/join' ? ' class="cta"' : ''}>${n.label}</a>` : `<button type="button" data-missing>${n.label}</button>`)).join('');
+  Object.assign($('#gh'), { href: S.repo, target: '_blank', rel: 'noopener' });
+  $('#foot').innerHTML = `<div class="wrap"><p>${S.name} 设计演示。<span class="nw">成员、任务与数字均为示例数据。</span></p><p><a href="${S.repo}" target="_blank" rel="noopener">GitHub</a><a href="${S.feedback}" target="_blank" rel="noopener">反馈问题</a></p></div>`;
+  const themeBtn = () => {
+    const d = theme() === 'dark', lab = d ? '切换到浅色' : '切换到深色', b = $('#theme'); b.setAttribute('aria-label', lab); b.title = lab;
+    b.innerHTML = d ? '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><path d="M10 1.5v2.6M10 15.9v2.6M1.5 10h2.6M15.9 10h2.6M4 4l1.8 1.8M14.2 14.2 16 16M16 4l-1.8 1.8M5.8 14.2 4 16" stroke="currentColor" stroke-width="1.6"/></svg>' : '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.8 12.3A7.4 7.4 0 0 1 7.7 3.2a7.4 7.4 0 1 0 9.1 9.1Z" fill="currentColor"/></svg>';
   };
-  setTheme(root.dataset.theme, false);
-  const menu = (open) => { $('.top').classList.toggle('open', open); $('#menu').setAttribute('aria-expanded', open); };
+  /* 新主题的图先解码，再连同配色一起切换，不露空白 */
+  let turn = 0;
+  const flip = async () => { const to = theme() === 'dark' ? 'light' : 'dark', me = ++turn; store.set('pm-cyberpunk-theme', to); const view = current, ready = await Promise.race([fetchArt(to), new Promise((r) => setTimeout(r, 1500))]); if (me !== turn) return; rootEl.dataset.theme = to; themeBtn(); setArt($('#v-' + current), view === current ? ready : null); };
+  themeBtn();
+  const menu = (open) => { $('#top').classList.toggle('open', open); $('#menu').setAttribute('aria-expanded', open); };
 
   document.addEventListener('click', async (e) => {
     const q = (s) => e.target.closest(s); let b;
     if (q('.skip')) { e.preventDefault(); $('#main').focus(); return; }
-    if (q('#theme')) return setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', true);
-    if (q('#menu')) return menu(!$('.top').classList.contains('open'));
-    if (q('#nav a')) menu(false);
-    /* 已在当前地址时 hashchange 不会触发，直接重走路由 */
-    if ((b = q('a[href^="#/"]')) && b.getAttribute('href') === location.hash && !(e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); return route(false); }
+    if (q('#theme')) return flip();
+    if (q('#menu')) return menu(!$('#top').classList.contains('open'));
+    if (q('#nav a') || !q('#top')) menu(false);
+    if ((b = q('a[href^="#/"]')) && !(e.ctrlKey || e.metaKey || e.shiftKey)) {
+      const h = b.getAttribute('href');
+      if (sheet.open) { e.preventDefault(); want = wsel; location.replace(h); return; }
+      /* 已在当前地址时 hashchange 不会触发，直接重走路由 */
+      if (b.closest('.det')) want = wsel;
+      if (h === location.hash) { e.preventDefault(); route(true); return; }
+    }
     if (q('[data-missing]')) return toast('演示版未包含此页');
-    if (q('#login')) return toast('演示版：未接入登录');
     if (q('[data-demo]')) return toast('演示版：操作未提交');
-    if (e.target.id === 'sheet' || q('[data-x]')) return $('#sheet').close();
-    if ((b = q('[data-copy]'))) { const ok = await copy(b.dataset.copy); toast(ok ? `已复制${b.dataset.what}` : '复制失败，请手动选择文本'); if (ok) { b.dataset.t ??= b.textContent; b.textContent = '已复制'; clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = b.dataset.t; }, 1800); } return; }
-    if ((b = q('[data-note]'))) { const i = +b.dataset.note, n = notes.splice(i, 1)[0]; store.set('pm-cyberpunk-notes', (store.get('pm-cyberpunk-notes') || '') + n.text); renderNotes(); const l = $$('[data-note]').filter((x) => x.offsetParent); (l[Math.min(i, l.length - 1)] || $('#main')).focus({ preventScroll: true }); return; }
-    if (q('[data-nextn]')) { notes.push(notes.shift()); renderNotes(); $('[data-nextn]').focus(); return; }
-    if ((b = q('[data-after]'))) { const v = b.dataset.after === '1'; if (v !== after) { after = v; renderHome(true); } return; }
+    if (e.target === sheet || q('[data-x]')) return closeSheet();
+    if (q('[data-undock]')) return undock(true);
+    if ((b = q('[data-copy]'))) { const ok = await copy(b.dataset.copy); toast(ok ? `已复制${b.dataset.what}` : '复制失败，请手动选择文本'); if (ok) { b.dataset.t ??= b.textContent; b.style.minWidth = `${b.offsetWidth}px`; b.textContent = '已复制'; clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = b.dataset.t; }, 1800); } return; }
+    if (q('[data-note]')) { store.set('pm-cyberpunk-notes', (store.get('pm-cyberpunk-notes') || '') + notes.shift().text); renderNotes(); ($('[data-note]') || $('#main')).focus({ preventScroll: true }); relay(); return; }
+    if (q('[data-next]')) { notes.push(notes.shift()); renderNotes(); $('[data-next]').focus({ preventScroll: true }); return; }
     if ((b = q('[data-task]'))) { if (b.dataset.task === T.task) location.hash = '#/workbench'; else toast('演示版未包含此任务'); return; }
-    if ((b = q('[data-open]'))) { sel = wsel = b.dataset.open; filter = 'ALL'; location.hash = '#/workbench'; return; }
-    if ((b = q('[data-go]'))) { const inS = $('#sheet').open; pickWork(b.dataset.go); $(inS ? '#sheet .wo-t' : '#insp .wo-t')?.focus({ preventScroll: !inS }); return; }
-    if ((b = q('[data-fold]'))) { const id = b.dataset.fold; collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); renderStage(); $(`[data-fold="${id}"]`).focus(); return; }
-    if ((b = q('button.row'))) return pickWork(b.dataset.id);
-    if ((b = q('[data-f]'))) { filter = b.dataset.f; collapsed.clear(); const first = T.nodes.find((n) => n.status === filter); if (first && N[wsel].status !== filter) { wsel = first.id; renderInsp(); } renderStage(); return; }
-    if ((b = q('[data-mode]'))) { mode = b.dataset.mode; renderStage(); }
+    if ((b = q('[data-open]'))) { wsel = want = b.dataset.open; filter = 'ALL'; location.hash = '#/workbench'; return; }
+    if ((b = q('[data-go]'))) {
+      const id = b.dataset.go;
+      if (current === 'home') return openHome(id);
+      pick(id); if (!sheet.open) $('#insp .det-t').focus({ preventScroll: true }); return;
+    }
+    if ((b = q('[data-row]'))) return pick(b.dataset.row);
+    if ((b = q('.chips [data-f]'))) { filter = b.dataset.f; const first = T.nodes.find((n) => n.status === filter); renderTree(); if (first && N[wsel].status !== filter) pick(first.id, false); }
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('.top').classList.contains('open')) { menu(false); $('#menu').focus(); } });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || sheet.open) return; if ($('#top').classList.contains('open')) { menu(false); $('#menu').focus(); } else undock(true); });
 
   /* ---------- 路由 ---------- */
-  const ROUTES = { '#/': ['home', '首页'], '': ['home', '首页'], '#/join': ['home', '接入'], '#/monitor': ['monitor', '监控'], '#/workbench': ['workbench', '工作台'] };
+  const ROUTES = { '#/': ['home', '首页'], '#/join': ['home', '接入'], '#/monitor': ['monitor', '监控'], '#/workbench': ['workbench', '工作台'] };
+  /* 每条历史记录各记一个滚动位置和焦点，返回时还原；新点开的页面从顶部开始 */
+  let entry = null, want = null; const spot = (() => { try { return JSON.parse(sessionStorage.getItem('pm-cyberpunk-spot')) || {}; } catch { return {}; } })(), held = new Map();
+  addEventListener('scroll', () => { if (entry && !sheet.open) spot[entry] = Math.round(scrollY); }, { passive: true });
+  addEventListener('pagehide', () => { try { sessionStorage.setItem('pm-cyberpunk-spot', JSON.stringify(spot)); } catch { /* 存储不可用时不还原 */ } });
   const jump = (y) => scrollTo({ top: y, behavior: 'instant' });
-  /* 阅读位置记在各自的历史记录里，后退、前进时还原；点导航进入则从头看 */
-  let saveT; const save = () => { clearTimeout(saveT); try { history.replaceState({ y: Math.round(scrollY) }, ''); } catch { /* 写入过于频繁时忽略 */ } };
-  addEventListener('scroll', () => { clearTimeout(saveT); saveT = setTimeout(save, 120); }, { passive: true });
-  document.addEventListener('click', (e) => { if (e.target.closest('a,button')) save(); }, true);
-  addEventListener('popstate', () => clearTimeout(saveT));
-  const route = (keep) => {
-    if ($('#sheet').open) $('#sheet').close(); menu(false);
-    clearTimeout(saveT); const back = keep !== false && history.state ? history.state.y : null;
-    let h = location.hash; if (!ROUTES[h]) { history.replaceState(null, '', '#/'); h = '#/'; }
-    const [v, t] = ROUTES[h], fresh = current !== v; current = v; document.title = `${t} | ${S.name}`;
+  const toJoin = () => { jump($('#join').getBoundingClientRect().top + scrollY - $('#top').getBoundingClientRect().bottom - 20); };
+  const relay = () => { if (current === 'home') { if (docked && homeFit().mode !== 'side') undock(); plaza.layout(); } else if (current === 'workbench') layDesk(); else layMonitor(); };
+  const route = (again) => {
+    const was = document.activeElement; if (entry && was && was !== document.body) held.set(entry, was);
+    if (sheet.open) sheet.close(); menu(false); undock();
+    let h = location.hash; if (!ROUTES[h]) { if (h && h !== '#') history.replaceState(null, '', '#/'); h = '#/'; }
+    const back = again !== true && history.state?.k, y = back ? spot[back] : undefined; if (back) entry = back; else { entry = again === true && entry ? entry : `${Date.now()}${Math.random()}`; history.replaceState({ k: entry }, ''); }
+    const [v, t] = ROUTES[h], fresh = current !== v; current = v; document.title = `${t} | ${S.name}`; rootEl.dataset.view = v;
     $$('.view').forEach((x) => { x.hidden = x.id !== 'v-' + v; });
-    $$('#nav a').forEach((a) => { if (a.getAttribute('href') === (h || '#/')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    if (v === 'home' && fresh) renderHome(!booted);
-    if (v === 'workbench') { renderStage(); renderInsp(); }
-    if (back != null) { jump(back); if (booted) $('h1', $('#v-' + v)).focus({ preventScroll: true }); }
-    else if (h === '#/join') { const j = $('#join'); jump(j.getBoundingClientRect().top + scrollY - $('.top').offsetHeight); if (booted) $('h2', j).focus({ preventScroll: true }); }
+    $$('#nav a').forEach((a) => (a.getAttribute('href') === h ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    if (fresh) { setArt($('#v-' + v)); if (v === 'workbench') { renderTree(); layDesk(); pick(wsel, false); } else relay(); }
+    if (v === 'home' && !booted && h === '#/') { const im = $('#plaza .plane img'); (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(() => current === 'home' && plaza.run()); }
+    const row = v === 'workbench' && want && $(`[data-row="${want}"]`); want = null;
+    if (y !== undefined) { jump(y); const f = held.get(entry); if (booted) (f && f.isConnected && f.offsetParent ? f : $('h1', $('#v-' + v))).focus({ preventScroll: true }); }
+    else if (h === '#/join') { toJoin(); if (booted) $('#h-join').focus({ preventScroll: true }); const c = $('#join'); c.classList.remove('lit'); c.getBoundingClientRect(); c.classList.add('lit'); }
+    else if (row) { jump(0); row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }
     else { jump(0); if (booted) $('h1', $('#v-' + v)).focus({ preventScroll: true }); }
     booted = true;
   };
   history.scrollRestoration = 'manual';
-  addEventListener('hashchange', route);
-  [wide, broad, roomy].forEach((m) => m.addEventListener('change', () => { if ($('#sheet').open) $('#sheet').close(); menu(false); current === 'home' ? renderHome() : current === 'workbench' && renderStage(); }));
-  route();
-  document.fonts?.ready.then(() => { if (history.state?.y == null && location.hash === '#/join' && document.activeElement === document.body) { const j = $('#join'); jump(j.getBoundingClientRect().top + scrollY - $('.top').offsetHeight); } });
+  renderNotes(); route();
+  addEventListener('hashchange', () => route());
+  let lw = innerWidth, lh = innerHeight, raf;
+  addEventListener('resize', () => {
+    /* 手机地址栏伸缩只改变高度，不重排首屏 */
+    if (innerWidth === lw && Math.abs(innerHeight - lh) < 120 && innerWidth < 700) return; lw = innerWidth; lh = innerHeight;
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (sheet.open && twoCol() && current === 'workbench') closeSheet(); setArt($('#v-' + current)); relay(); });
+  });
+  new ResizeObserver(() => current === 'monitor' && layMonitor()).observe(mon); new ResizeObserver(() => current === 'workbench' && layDesk()).observe($('.tree', work));
+  document.fonts?.ready.then(() => { const y = spot[entry]; relay(); if (y !== undefined) jump(y); else if (location.hash === '#/join' && document.activeElement === document.body) toJoin(); });
 })();

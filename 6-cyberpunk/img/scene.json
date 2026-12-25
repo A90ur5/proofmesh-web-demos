@@ -1,0 +1,958 @@
+{
+ "note": "座標為整張圖的 0..1 比例；x,y 為物件外框中心，w,h 為外框寬高，由 Blender 相機投影物件邊界算出。plate 為全息板的投影外框。",
+ "nodesOrder": [
+  "pow_five_sub_self",
+  "dvd_six",
+  "dvd_two",
+  "two_even",
+  "two_odd",
+  "dvd_three",
+  "three_mod0",
+  "three_mod1",
+  "three_mod2",
+  "glue_six",
+  "dvd_five",
+  "five_mod0",
+  "five_mod1",
+  "five_mod2",
+  "five_mod3",
+  "five_mod4",
+  "glue_thirty"
+ ],
+ "images": {
+  "hero-dark": {
+   "width": 2560,
+   "height": 1440,
+   "nodes": {
+    "two_even": {
+     "x": 0.4844,
+     "y": 0.5811,
+     "w": 0.0342,
+     "h": 0.097,
+     "status": "VERIFIED",
+     "parent": "dvd_two",
+     "plate": {
+      "x": 0.484,
+      "y": 0.5752,
+      "w": 0.0182,
+      "h": 0.0461
+     }
+    },
+    "two_odd": {
+     "x": 0.4046,
+     "y": 0.6289,
+     "w": 0.0405,
+     "h": 0.1059,
+     "status": "VERIFIED",
+     "parent": "dvd_two",
+     "plate": {
+      "x": 0.4041,
+      "y": 0.6225,
+      "w": 0.0216,
+      "h": 0.0499
+     }
+    },
+    "dvd_two": {
+     "x": 0.5289,
+     "y": 0.6401,
+     "w": 0.0479,
+     "h": 0.0599,
+     "status": "DECOMPOSED",
+     "parent": "dvd_six"
+    },
+    "three_mod0": {
+     "x": 0.4558,
+     "y": 0.6755,
+     "w": 0.0427,
+     "h": 0.1176,
+     "status": "VERIFIED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.4555,
+      "y": 0.6686,
+      "w": 0.0228,
+      "h": 0.0553
+     }
+    },
+    "three_mod1": {
+     "x": 0.4076,
+     "y": 0.7463,
+     "w": 0.0505,
+     "h": 0.1314,
+     "status": "VERIFIED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.4072,
+      "y": 0.7387,
+      "w": 0.027,
+      "h": 0.0611
+     }
+    },
+    "three_mod2": {
+     "x": 0.5171,
+     "y": 0.8091,
+     "w": 0.0518,
+     "h": 0.1448,
+     "status": "LEASED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.517,
+      "y": 0.8009,
+      "w": 0.0287,
+      "h": 0.0669
+     }
+    },
+    "dvd_three": {
+     "x": 0.5531,
+     "y": 0.7179,
+     "w": 0.0539,
+     "h": 0.0736,
+     "status": "DECOMPOSED",
+     "parent": "dvd_six"
+    },
+    "glue_six": {
+     "x": 0.6047,
+     "y": 0.7367,
+     "w": 0.0432,
+     "h": 0.1303,
+     "status": "VERIFIED",
+     "parent": "dvd_six",
+     "plate": {
+      "x": 0.6047,
+      "y": 0.7291,
+      "w": 0.0245,
+      "h": 0.0608
+     }
+    },
+    "dvd_six": {
+     "x": 0.5848,
+     "y": 0.6652,
+     "w": 0.047,
+     "h": 0.0642,
+     "status": "DECOMPOSED",
+     "parent": "pow_five_sub_self"
+    },
+    "glue_thirty": {
+     "x": 0.6903,
+     "y": 0.7911,
+     "w": 0.0447,
+     "h": 0.14,
+     "status": "VERIFIED",
+     "parent": "pow_five_sub_self",
+     "plate": {
+      "x": 0.6903,
+      "y": 0.7831,
+      "w": 0.0263,
+      "h": 0.0646
+     }
+    },
+    "five_mod0": {
+     "x": 0.8201,
+     "y": 0.8339,
+     "w": 0.0524,
+     "h": 0.1494,
+     "status": "VERIFIED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.8201,
+      "y": 0.8254,
+      "w": 0.0296,
+      "h": 0.0687
+     }
+    },
+    "five_mod1": {
+     "x": 0.9286,
+     "y": 0.7739,
+     "w": 0.0515,
+     "h": 0.1385,
+     "status": "VERIFIED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.929,
+      "y": 0.766,
+      "w": 0.0276,
+      "h": 0.0644
+     }
+    },
+    "five_mod2": {
+     "x": 0.9085,
+     "y": 0.6797,
+     "w": 0.0429,
+     "h": 0.1187,
+     "status": "LEASED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.9088,
+      "y": 0.6727,
+      "w": 0.0229,
+      "h": 0.0558
+     }
+    },
+    "five_mod3": {
+     "x": 0.9563,
+     "y": 0.6489,
+     "w": 0.0419,
+     "h": 0.1105,
+     "status": "OPEN",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.9567,
+      "y": 0.6422,
+      "w": 0.0224,
+      "h": 0.052
+     }
+    },
+    "five_mod4": {
+     "x": 0.8891,
+     "y": 0.5939,
+     "w": 0.0353,
+     "h": 0.0998,
+     "status": "NEEDS_REPLAN",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.8895,
+      "y": 0.5879,
+      "w": 0.0188,
+      "h": 0.0474
+     }
+    },
+    "dvd_five": {
+     "x": 0.7996,
+     "y": 0.7079,
+     "w": 0.0518,
+     "h": 0.0718,
+     "status": "DECOMPOSED",
+     "parent": "pow_five_sub_self"
+    },
+    "pow_five_sub_self": {
+     "x": 0.685,
+     "y": 0.3403,
+     "w": 0.0825,
+     "h": 0.6249,
+     "status": "DECOMPOSED",
+     "parent": null
+    }
+   },
+   "safe": {
+    "text": {
+     "x": 0.03,
+     "y": 0.12,
+     "w": 0.34,
+     "h": 0.76
+    },
+    "textTone": "light-on-dark",
+    "contrastP10": 6.0
+   }
+  },
+  "hero-light": {
+   "width": 2560,
+   "height": 1440,
+   "nodes": {
+    "two_even": {
+     "x": 0.4844,
+     "y": 0.5811,
+     "w": 0.0342,
+     "h": 0.097,
+     "status": "VERIFIED",
+     "parent": "dvd_two",
+     "plate": {
+      "x": 0.484,
+      "y": 0.5752,
+      "w": 0.0182,
+      "h": 0.0461
+     }
+    },
+    "two_odd": {
+     "x": 0.4046,
+     "y": 0.6289,
+     "w": 0.0405,
+     "h": 0.1059,
+     "status": "VERIFIED",
+     "parent": "dvd_two",
+     "plate": {
+      "x": 0.4041,
+      "y": 0.6225,
+      "w": 0.0216,
+      "h": 0.0499
+     }
+    },
+    "dvd_two": {
+     "x": 0.5289,
+     "y": 0.6401,
+     "w": 0.0479,
+     "h": 0.0599,
+     "status": "DECOMPOSED",
+     "parent": "dvd_six"
+    },
+    "three_mod0": {
+     "x": 0.4558,
+     "y": 0.6755,
+     "w": 0.0427,
+     "h": 0.1176,
+     "status": "VERIFIED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.4555,
+      "y": 0.6686,
+      "w": 0.0228,
+      "h": 0.0553
+     }
+    },
+    "three_mod1": {
+     "x": 0.4076,
+     "y": 0.7463,
+     "w": 0.0505,
+     "h": 0.1314,
+     "status": "VERIFIED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.4072,
+      "y": 0.7387,
+      "w": 0.027,
+      "h": 0.0611
+     }
+    },
+    "three_mod2": {
+     "x": 0.5171,
+     "y": 0.8091,
+     "w": 0.0518,
+     "h": 0.1448,
+     "status": "LEASED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.517,
+      "y": 0.8009,
+      "w": 0.0287,
+      "h": 0.0669
+     }
+    },
+    "dvd_three": {
+     "x": 0.5531,
+     "y": 0.7179,
+     "w": 0.0539,
+     "h": 0.0736,
+     "status": "DECOMPOSED",
+     "parent": "dvd_six"
+    },
+    "glue_six": {
+     "x": 0.6047,
+     "y": 0.7367,
+     "w": 0.0432,
+     "h": 0.1303,
+     "status": "VERIFIED",
+     "parent": "dvd_six",
+     "plate": {
+      "x": 0.6047,
+      "y": 0.7291,
+      "w": 0.0245,
+      "h": 0.0608
+     }
+    },
+    "dvd_six": {
+     "x": 0.5848,
+     "y": 0.6652,
+     "w": 0.047,
+     "h": 0.0642,
+     "status": "DECOMPOSED",
+     "parent": "pow_five_sub_self"
+    },
+    "glue_thirty": {
+     "x": 0.6903,
+     "y": 0.7911,
+     "w": 0.0447,
+     "h": 0.14,
+     "status": "VERIFIED",
+     "parent": "pow_five_sub_self",
+     "plate": {
+      "x": 0.6903,
+      "y": 0.7831,
+      "w": 0.0263,
+      "h": 0.0646
+     }
+    },
+    "five_mod0": {
+     "x": 0.8201,
+     "y": 0.8339,
+     "w": 0.0524,
+     "h": 0.1494,
+     "status": "VERIFIED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.8201,
+      "y": 0.8254,
+      "w": 0.0296,
+      "h": 0.0687
+     }
+    },
+    "five_mod1": {
+     "x": 0.9286,
+     "y": 0.7739,
+     "w": 0.0515,
+     "h": 0.1385,
+     "status": "VERIFIED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.929,
+      "y": 0.766,
+      "w": 0.0276,
+      "h": 0.0644
+     }
+    },
+    "five_mod2": {
+     "x": 0.9085,
+     "y": 0.6797,
+     "w": 0.0429,
+     "h": 0.1187,
+     "status": "LEASED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.9088,
+      "y": 0.6727,
+      "w": 0.0229,
+      "h": 0.0558
+     }
+    },
+    "five_mod3": {
+     "x": 0.9563,
+     "y": 0.6489,
+     "w": 0.0419,
+     "h": 0.1105,
+     "status": "OPEN",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.9567,
+      "y": 0.6422,
+      "w": 0.0224,
+      "h": 0.052
+     }
+    },
+    "five_mod4": {
+     "x": 0.8891,
+     "y": 0.5939,
+     "w": 0.0353,
+     "h": 0.0998,
+     "status": "NEEDS_REPLAN",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.8895,
+      "y": 0.5879,
+      "w": 0.0188,
+      "h": 0.0474
+     }
+    },
+    "dvd_five": {
+     "x": 0.7996,
+     "y": 0.7079,
+     "w": 0.0518,
+     "h": 0.0718,
+     "status": "DECOMPOSED",
+     "parent": "pow_five_sub_self"
+    },
+    "pow_five_sub_self": {
+     "x": 0.685,
+     "y": 0.3403,
+     "w": 0.0825,
+     "h": 0.6249,
+     "status": "DECOMPOSED",
+     "parent": null
+    }
+   },
+   "safe": {
+    "text": {
+     "x": 0.03,
+     "y": 0.12,
+     "w": 0.34,
+     "h": 0.76
+    },
+    "textTone": "dark-on-light",
+    "contrastP10": 6.7
+   }
+  },
+  "hero-dark-m": {
+   "width": 1080,
+   "height": 1920,
+   "nodes": {
+    "two_even": {
+     "x": 0.2254,
+     "y": 0.4425,
+     "w": 0.0524,
+     "h": 0.0468,
+     "status": "VERIFIED",
+     "parent": "dvd_two",
+     "plate": {
+      "x": 0.2249,
+      "y": 0.4398,
+      "w": 0.0279,
+      "h": 0.0221
+     }
+    },
+    "two_odd": {
+     "x": 0.0949,
+     "y": 0.4739,
+     "w": 0.0627,
+     "h": 0.0507,
+     "status": "VERIFIED",
+     "parent": "dvd_two",
+     "plate": {
+      "x": 0.0942,
+      "y": 0.471,
+      "w": 0.0335,
+      "h": 0.0236
+     }
+    },
+    "dvd_two": {
+     "x": 0.2917,
+     "y": 0.4715,
+     "w": 0.0699,
+     "h": 0.0303,
+     "status": "DECOMPOSED",
+     "parent": "dvd_six"
+    },
+    "three_mod0": {
+     "x": 0.1879,
+     "y": 0.5025,
+     "w": 0.0651,
+     "h": 0.0561,
+     "status": "VERIFIED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.1873,
+      "y": 0.4994,
+      "w": 0.0348,
+      "h": 0.0262
+     }
+    },
+    "three_mod1": {
+     "x": 0.0722,
+     "y": 0.5438,
+     "w": 0.078,
+     "h": 0.0609,
+     "status": "VERIFIED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.0715,
+      "y": 0.5405,
+      "w": 0.0418,
+      "h": 0.0279
+     }
+    },
+    "three_mod2": {
+     "x": 0.2251,
+     "y": 0.5855,
+     "w": 0.0802,
+     "h": 0.0667,
+     "status": "LEASED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.2248,
+      "y": 0.582,
+      "w": 0.0446,
+      "h": 0.0302
+     }
+    },
+    "dvd_three": {
+     "x": 0.3181,
+     "y": 0.5314,
+     "w": 0.0819,
+     "h": 0.039,
+     "status": "DECOMPOSED",
+     "parent": "dvd_six"
+    },
+    "glue_six": {
+     "x": 0.4122,
+     "y": 0.5418,
+     "w": 0.0649,
+     "h": 0.0607,
+     "status": "VERIFIED",
+     "parent": "dvd_six",
+     "plate": {
+      "x": 0.4123,
+      "y": 0.5386,
+      "w": 0.0375,
+      "h": 0.0278
+     }
+    },
+    "dvd_six": {
+     "x": 0.3599,
+     "y": 0.4946,
+     "w": 0.0712,
+     "h": 0.0336,
+     "status": "DECOMPOSED",
+     "parent": "pow_five_sub_self"
+    },
+    "glue_thirty": {
+     "x": 0.5,
+     "y": 0.6028,
+     "w": 0.0726,
+     "h": 0.0687,
+     "status": "VERIFIED",
+     "parent": "pow_five_sub_self",
+     "plate": {
+      "x": 0.5,
+      "y": 0.5992,
+      "w": 0.0427,
+      "h": 0.0309
+     }
+    },
+    "five_mod0": {
+     "x": 0.7764,
+     "y": 0.5917,
+     "w": 0.0815,
+     "h": 0.0674,
+     "status": "VERIFIED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.7766,
+      "y": 0.5882,
+      "w": 0.0453,
+      "h": 0.0305
+     }
+    },
+    "five_mod1": {
+     "x": 0.9199,
+     "y": 0.5483,
+     "w": 0.0786,
+     "h": 0.0617,
+     "status": "VERIFIED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.9207,
+      "y": 0.5449,
+      "w": 0.0421,
+      "h": 0.0283
+     }
+    },
+    "five_mod2": {
+     "x": 0.8083,
+     "y": 0.5054,
+     "w": 0.0655,
+     "h": 0.0566,
+     "status": "LEASED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.8089,
+      "y": 0.5022,
+      "w": 0.0351,
+      "h": 0.0264
+     }
+    },
+    "five_mod3": {
+     "x": 0.9051,
+     "y": 0.4739,
+     "w": 0.0627,
+     "h": 0.0507,
+     "status": "OPEN",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.9058,
+      "y": 0.471,
+      "w": 0.0335,
+      "h": 0.0236
+     }
+    },
+    "five_mod4": {
+     "x": 0.7793,
+     "y": 0.4446,
+     "w": 0.0529,
+     "h": 0.0471,
+     "status": "NEEDS_REPLAN",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.7798,
+      "y": 0.4419,
+      "w": 0.0282,
+      "h": 0.0222
+     }
+    },
+    "dvd_five": {
+     "x": 0.6483,
+     "y": 0.5243,
+     "w": 0.0782,
+     "h": 0.0379,
+     "status": "DECOMPOSED",
+     "parent": "pow_five_sub_self"
+    },
+    "pow_five_sub_self": {
+     "x": 0.5,
+     "y": 0.2625,
+     "w": 0.1361,
+     "h": 0.4351,
+     "status": "DECOMPOSED",
+     "parent": null
+    }
+   },
+   "safe": {
+    "text": {
+     "x": 0.05,
+     "y": 0.71,
+     "w": 0.9,
+     "h": 0.27
+    },
+    "textTone": "light-on-dark",
+    "contrastP10": 9.4
+   }
+  },
+  "hero-light-m": {
+   "width": 1080,
+   "height": 1920,
+   "nodes": {
+    "two_even": {
+     "x": 0.2254,
+     "y": 0.4425,
+     "w": 0.0524,
+     "h": 0.0468,
+     "status": "VERIFIED",
+     "parent": "dvd_two",
+     "plate": {
+      "x": 0.2249,
+      "y": 0.4398,
+      "w": 0.0279,
+      "h": 0.0221
+     }
+    },
+    "two_odd": {
+     "x": 0.0949,
+     "y": 0.4739,
+     "w": 0.0627,
+     "h": 0.0507,
+     "status": "VERIFIED",
+     "parent": "dvd_two",
+     "plate": {
+      "x": 0.0942,
+      "y": 0.471,
+      "w": 0.0335,
+      "h": 0.0236
+     }
+    },
+    "dvd_two": {
+     "x": 0.2917,
+     "y": 0.4715,
+     "w": 0.0699,
+     "h": 0.0303,
+     "status": "DECOMPOSED",
+     "parent": "dvd_six"
+    },
+    "three_mod0": {
+     "x": 0.1879,
+     "y": 0.5025,
+     "w": 0.0651,
+     "h": 0.0561,
+     "status": "VERIFIED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.1873,
+      "y": 0.4994,
+      "w": 0.0348,
+      "h": 0.0262
+     }
+    },
+    "three_mod1": {
+     "x": 0.0722,
+     "y": 0.5438,
+     "w": 0.078,
+     "h": 0.0609,
+     "status": "VERIFIED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.0715,
+      "y": 0.5405,
+      "w": 0.0418,
+      "h": 0.0279
+     }
+    },
+    "three_mod2": {
+     "x": 0.2251,
+     "y": 0.5855,
+     "w": 0.0802,
+     "h": 0.0667,
+     "status": "LEASED",
+     "parent": "dvd_three",
+     "plate": {
+      "x": 0.2248,
+      "y": 0.582,
+      "w": 0.0446,
+      "h": 0.0302
+     }
+    },
+    "dvd_three": {
+     "x": 0.3181,
+     "y": 0.5314,
+     "w": 0.0819,
+     "h": 0.039,
+     "status": "DECOMPOSED",
+     "parent": "dvd_six"
+    },
+    "glue_six": {
+     "x": 0.4122,
+     "y": 0.5418,
+     "w": 0.0649,
+     "h": 0.0607,
+     "status": "VERIFIED",
+     "parent": "dvd_six",
+     "plate": {
+      "x": 0.4123,
+      "y": 0.5386,
+      "w": 0.0375,
+      "h": 0.0278
+     }
+    },
+    "dvd_six": {
+     "x": 0.3599,
+     "y": 0.4946,
+     "w": 0.0712,
+     "h": 0.0336,
+     "status": "DECOMPOSED",
+     "parent": "pow_five_sub_self"
+    },
+    "glue_thirty": {
+     "x": 0.5,
+     "y": 0.6028,
+     "w": 0.0726,
+     "h": 0.0687,
+     "status": "VERIFIED",
+     "parent": "pow_five_sub_self",
+     "plate": {
+      "x": 0.5,
+      "y": 0.5992,
+      "w": 0.0427,
+      "h": 0.0309
+     }
+    },
+    "five_mod0": {
+     "x": 0.7764,
+     "y": 0.5917,
+     "w": 0.0815,
+     "h": 0.0674,
+     "status": "VERIFIED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.7766,
+      "y": 0.5882,
+      "w": 0.0453,
+      "h": 0.0305
+     }
+    },
+    "five_mod1": {
+     "x": 0.9199,
+     "y": 0.5483,
+     "w": 0.0786,
+     "h": 0.0617,
+     "status": "VERIFIED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.9207,
+      "y": 0.5449,
+      "w": 0.0421,
+      "h": 0.0283
+     }
+    },
+    "five_mod2": {
+     "x": 0.8083,
+     "y": 0.5054,
+     "w": 0.0655,
+     "h": 0.0566,
+     "status": "LEASED",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.8089,
+      "y": 0.5022,
+      "w": 0.0351,
+      "h": 0.0264
+     }
+    },
+    "five_mod3": {
+     "x": 0.9051,
+     "y": 0.4739,
+     "w": 0.0627,
+     "h": 0.0507,
+     "status": "OPEN",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.9058,
+      "y": 0.471,
+      "w": 0.0335,
+      "h": 0.0236
+     }
+    },
+    "five_mod4": {
+     "x": 0.7793,
+     "y": 0.4446,
+     "w": 0.0529,
+     "h": 0.0471,
+     "status": "NEEDS_REPLAN",
+     "parent": "dvd_five",
+     "plate": {
+      "x": 0.7798,
+      "y": 0.4419,
+      "w": 0.0282,
+      "h": 0.0222
+     }
+    },
+    "dvd_five": {
+     "x": 0.6483,
+     "y": 0.5243,
+     "w": 0.0782,
+     "h": 0.0379,
+     "status": "DECOMPOSED",
+     "parent": "pow_five_sub_self"
+    },
+    "pow_five_sub_self": {
+     "x": 0.5,
+     "y": 0.2625,
+     "w": 0.1361,
+     "h": 0.4351,
+     "status": "DECOMPOSED",
+     "parent": null
+    }
+   },
+   "safe": {
+    "text": {
+     "x": 0.05,
+     "y": 0.71,
+     "w": 0.9,
+     "h": 0.27
+    },
+    "textTone": "dark-on-light",
+    "contrastP10": 11.5
+   }
+  },
+  "hall-dark": {
+   "width": 2560,
+   "height": 900,
+   "safe": {
+    "text": {
+     "x": 0.03,
+     "y": 0.12,
+     "w": 0.4,
+     "h": 0.76
+    },
+    "textTone": "light-on-dark",
+    "contrastP10": 5.1
+   }
+  },
+  "hall-light": {
+   "width": 2560,
+   "height": 900,
+   "safe": {
+    "text": {
+     "x": 0.03,
+     "y": 0.12,
+     "w": 0.4,
+     "h": 0.76
+    },
+    "textTone": "dark-on-light",
+    "contrastP10": 4.8
+   }
+  },
+  "hex": {
+   "width": 512,
+   "height": 512,
+   "tile": true
+  },
+  "hex-light": {
+   "width": 512,
+   "height": 512,
+   "tile": true
+  }
+ }
+}
