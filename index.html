@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>ProofMesh 网页样式预览</title>
+<link rel="icon" type="image/svg+xml" href="shared/favicon.svg">
+<style>
+:root{--bg:#fff;--ink:#17181c;--mut:#5a5d66;--line:#d9dbe1;--frame:#eceef2;--link:#17181c}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1e23;--ink:#eceef2;--mut:#a9adb8;--line:#3a3d46;--frame:#2a2d34;--link:#eceef2}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,-apple-system,'Segoe UI','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',sans-serif}
+.wrap{max-width:1320px;margin:auto;padding:48px clamp(16px,4vw,48px) 72px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.25;margin:0 0 12px;text-wrap:balance}
+h2{font-size:26px;line-height:1.3;margin:0 0 10px}
+p{margin:0;max-width:44em}
+.intro p+p{margin-top:6px;color:var(--mut)}
+.demo{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:20px 48px;padding:44px 0;border-top:1px solid var(--line);margin-top:44px}
+.demo+.demo{margin-top:0}
+dl{margin:16px 0 0;font-size:15px}dt{font-weight:600}dd{margin:0 0 10px;color:var(--mut)}
+.go{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.go a{display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border:1px solid var(--ink);border-radius:6px;color:var(--link);text-decoration:none;font-weight:500}
+.go a:first-child{background:var(--ink);color:var(--bg)}
+.go a:hover{text-decoration:underline;text-underline-offset:4px}
+a:focus-visible{outline:3px solid #2f6fed;outline-offset:3px}
+.shots{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-content:start}
+.shots a{display:block;background:var(--frame);border:1px solid var(--line);grid-column:span 2;color:var(--mut);text-decoration:none;font-size:14px}
+.shots a:first-child{grid-column:1/-1}
+.shots img{display:block;width:100%;height:auto;aspect-ratio:1360/850}
+.shots span{display:block;padding:5px 10px}
+footer{border-top:1px solid var(--line);padding-top:24px;color:var(--mut);font-size:15px}
+@media(max-width:860px){.demo{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="intro">
+<h1>ProofMesh 网页样式预览</h1>
+<p>五种样式，用的是同一份内容，每种都有首页、监控和工作台三个页面。</p>
+<p>打开后可用右下角的切换条在五种样式之间跳转，会停留在同一个页面。每种都有浅色和深色主题。</p>
+</header>
+<main id="list"></main>
+<footer><p>这是设计演示，不是 ProofMesh 正式网站。成员、任务和数字都是示例数据，登录、认领、提交等操作不会生效。演示用的 Lean 证明已用 Lean 4.36.0 编译通过，见 <a href="shared/Demo.lean" style="color:inherit">Demo.lean</a>。</p></footer>
+</div>
+<script>
+const demos = [
+ ['1-avocado','牛油果精修','沿用现在的品牌色和操作习惯，重新整理层级。证明画成一层包一层的剖面，证完的部分填满果肉色。','想改善现有网站，又不想让老成员重新适应。','五种里变化最小，新鲜感也最弱。'],
+ ['2-infoview','Infoview','借用 Lean 编辑器的证明状态：左边是代码，右边是此刻的假设和目标。首页可以逐行走完一个真实证明。','主要用户是会写 Lean 的人，看重信息密度。','没接触过 Lean 的访客需要多花几秒才看得懂首页。'],
+ ['3-transit','线网图','把证明画成地铁线网：引理是车站，拆解是换乘站，原定理是终点站。轨道铺到哪里，就证到哪里。','想让人一眼看懂拆分和并行，也方便看进度。','首页的线网是手工排的，换一棵证明树要重排。'],
+ ['4-tessellate','三角剖分','从标志的三角形出发：定理是一个大三角形，拆解就是继续切分，验证通过就填上颜色。','想要最强的品牌辨识度和宣传效果。','色块重，长时间盯着工作台可能会累。'],
+ ['5-blackboard','黑板','像一间数学讨论室，大家在同一块板上推导，谁在证哪一步就写在旁边。深色是黑板，浅色是白板。','想突出社区和参与感，对新人更亲切。','楷体字要大一些才好读，信息密度较低。'],
+];
+const pages = [['','首页','home'],['monitor','监控','monitor'],['workbench','工作台','workbench']];
+list.innerHTML = demos.map(([d,n,about,fit,cost],i)=>`<section class="demo" aria-labelledby="h${i}"><div><h2 id="h${i}">${i+1}. ${n}</h2><p>${about}</p>
+<dl><dt>适合</dt><dd>${fit}</dd><dt>代价</dt><dd>${cost}</dd></dl>
+<div class="go">${pages.map(([r,t])=>`<a href="${d}/index.html#/${r}" aria-label="${n}：打开${t}">${t}</a>`).join('')}</div></div>
+<div class="shots">${pages.map(([r,t,f],j)=>`<a href="${d}/index.html#/${r}" tabindex="-1" aria-hidden="true"><img src="previews/${i+1}-${f}.webp" width="1360" height="850" alt="" ${i?'loading="lazy"':''}><span>${t}</span></a>`).join('')}<a href="${d}/index.html#/" tabindex="-1" aria-hidden="true"><img src="previews/${i+1}-alt.webp" width="1360" height="850" alt="" ${i?'loading="lazy"':''}><span>${i===4?'浅色':'深色'}主题</span></a></div></section>`).join('');
+</script>
+</body>
+</html>
